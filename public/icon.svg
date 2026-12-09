@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="112" fill="#0F172A"/>
+  <!-- Eixample chamfered corner blocks -->
+  <polygon points="88,88 424,88 424,184 390,218 122,218 88,184" fill="#334155"/>
+  <polygon points="122,294 390,294 424,328 424,424 88,424 88,328" fill="#334155"/>
+  <!-- Sunlit Consell de Cent Street Corridor -->
+  <rect x="88" y="226" width="336" height="60" rx="12" fill="#FBBF24"/>
+  <!-- Sun Disc -->
+  <circle cx="256" cy="146" r="46" fill="#FBBF24"/>
+</svg>

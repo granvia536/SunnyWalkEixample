@@ -1,0 +1,8 @@
+{
+  "appId": "com.granvia536.sunnywalk",
+  "appName": "SunnyWalk",
+  "webDir": "dist",
+  "android": {
+    "allowMixedContent": false
+  }
+}

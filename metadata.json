@@ -1,0 +1,6 @@
+{
+  "name": "SolCent Barcelona",
+  "description": "Real-time street-level sunlight widget and building-shadow visualization for Carrer del Consell de Cent, Barcelona (Vilamarí to Passeig de Gràcia).",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
