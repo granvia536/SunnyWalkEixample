@@ -1,0 +1,43 @@
+{
+  "source_file": "Ciutat_Model_Edificacions_3D.slpk",
+  "source_publisher": "Ajuntament de Barcelona (dataset attribution)",
+  "source_year": 2026,
+  "source_crs": "EPSG:3857",
+  "source_vertical_reference": "Alicante (gravity-related height)",
+  "source_height_unit": "metres",
+  "feature_definition": "One source 3D mesh object/component per feature; not a cadastral building aggregation.",
+  "footprint_method": "Union of lowest-level triangles in each 3D mesh feature; transformed from EPSG:3857 to WGS84.",
+  "neighbourhood_codes": {
+    "08": "L'Antiga Esquerra de l'Eixample",
+    "09": "La Nova Esquerra de l'Eixample",
+    "10": "Sant Antoni"
+  },
+  "target_nodes": 156,
+  "feature_counts": {
+    "08": {
+      "features": 15352,
+      "min_height_m": 1.501,
+      "median_height_m": 23.8,
+      "max_height_m": 79.651,
+      "compressed_bytes": 2059249
+    },
+    "09": {
+      "features": 13721,
+      "min_height_m": 1.506,
+      "median_height_m": 24.917,
+      "max_height_m": 62.482,
+      "compressed_bytes": 1875001
+    },
+    "10": {
+      "features": 10256,
+      "min_height_m": 1.51,
+      "median_height_m": 24.003,
+      "max_height_m": 43.364,
+      "compressed_bytes": 1345594
+    }
+  },
+  "skipped": {
+    "invalid_height": 130,
+    "tiny_or_empty_footprint": 264
+  }
+}
