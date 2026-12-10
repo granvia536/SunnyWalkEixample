@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { formatMinutesHHMM, getBarcelonaNow } from '../lib/solar';
+import { calculateSidewalkExposure, type SidewalkExposure } from '../lib/districtSolar';
 
 type Geometry = {
   type: string;
@@ -170,12 +172,14 @@ function DistrictCanvas({
   data,
   selectedBlockId,
   selectedRoadName,
+  exposureById,
   onSelectBlock,
   onSelectRoad,
 }: {
   data: DistrictData;
   selectedBlockId: string | null;
   selectedRoadName: string;
+  exposureById: Record<string, number>;
   onSelectBlock: (id: string | null) => void;
   onSelectRoad: (name: string) => void;
 }) {
@@ -283,10 +287,13 @@ function DistrictCanvas({
       }
     }
 
-    // Only explicit OSM sidewalk ways are drawn as pavement geometry.
-    context.strokeStyle = '#c17b52';
-    context.lineWidth = 1.6;
+    // Explicit OSM sidewalk ways are coloured after a selected-street sunlight calculation.
     for (const sidewalk of data.sidewalks) {
+      const exposure = exposureById[String(sidewalk.id ?? sidewalk.properties.osm_id)];
+      context.strokeStyle = exposure === undefined
+        ? '#c17b52'
+        : exposure >= 50 ? '#16803d' : exposure > 0 ? '#d97706' : '#64748b';
+      context.lineWidth = exposure === undefined ? 1.6 : 2.8;
       for (const line of lineCoordinates(sidewalk.geometry)) {
         drawLine(context, line, view.project);
       }
@@ -301,7 +308,7 @@ function DistrictCanvas({
         drawPolygon(context, polygon, view.project);
       }
     }
-  }, [data, selectedBlockId, selectedRoadName, size, view]);
+  }, [data, selectedBlockId, selectedRoadName, exposureById, size, view]);
 
   const handleClick = (event: MouseEvent<HTMLCanvasElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -362,6 +369,11 @@ export function DistrictExplorer() {
   const [error, setError] = useState<string | null>(null);
   const [selectedBlockId, setSelectedBlockId] = useState<string | null>(null);
   const [selectedRoadName, setSelectedRoadName] = useState('');
+  const initialBarcelonaTime = getBarcelonaNow();
+  const [analysisDate, setAnalysisDate] = useState(initialBarcelonaTime.dateStr);
+  const [analysisTime, setAnalysisTime] = useState(formatMinutesHHMM(initialBarcelonaTime.minutesOfDay));
+  const [exposureResults, setExposureResults] = useState<SidewalkExposure[] | null>(null);
+  const [analysisError, setAnalysisError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -433,6 +445,45 @@ export function DistrictExplorer() {
     ) ?? [];
   }, [data, selectedRoad, selectedRoads]);
   const selectedBlock = data?.blocks.find((block) => String(block.id) === selectedBlockId) ?? null;
+  const exposureById = useMemo(() => {
+    const values: Record<string, number> = {};
+    for (const result of exposureResults ?? []) values[result.featureId] = result.sunlitPct;
+    return values;
+  }, [exposureResults]);
+
+  const runSidewalkAnalysis = () => {
+    if (!data || !selectedRoad || selectedSidewalks.length === 0) return;
+    try {
+      setAnalysisError(null);
+      const [hours, minutes] = analysisTime.split(':').map(Number);
+      const calculated = calculateSidewalkExposure(
+        selectedSidewalks,
+        data.buildings,
+        analysisDate,
+        hours * 60 + minutes,
+      );
+      setExposureResults(calculated);
+    } catch (calculationError) {
+      setAnalysisError(calculationError instanceof Error ? calculationError.message : 'The sunlight calculation failed.');
+      setExposureResults(null);
+    }
+  };
+
+  const exposureSummary = useMemo(() => {
+    const results = exposureResults ?? [];
+    const summarise = (side: SidewalkExposure['side']) => {
+      const matching = results.filter((item) => item.side === side);
+      const total = matching.reduce((sum, item) => sum + item.totalSamples, 0);
+      const sunlit = matching.reduce((sum, item) => sum + item.sunlitSamples, 0);
+      return { ways: matching.length, total, sunlit, pct: total ? Math.round((sunlit / total) * 100) : null };
+    };
+    return {
+      left: summarise('left'),
+      right: summarise('right'),
+      unassigned: summarise('unassigned'),
+      total: summarise('left').total + summarise('right').total + summarise('unassigned').total,
+    };
+  }, [exposureResults]);
 
   const buildingHeights = data?.buildings
     .map((feature) => Number(feature.properties.height_m))
@@ -498,6 +549,7 @@ export function DistrictExplorer() {
                 data={data}
                 selectedBlockId={selectedBlockId}
                 selectedRoadName={selectedRoadName}
+                exposureById={exposureById}
                 onSelectBlock={setSelectedBlockId}
                 onSelectRoad={setSelectedRoadName}
               />
@@ -520,6 +572,8 @@ export function DistrictExplorer() {
                   onChange={(event) => {
                     setSelectedRoadName(event.target.value);
                     setSelectedBlockId(null);
+                    setExposureResults(null);
+                    setAnalysisError(null);
                   }}
                   className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
                 >
@@ -555,21 +609,99 @@ export function DistrictExplorer() {
                 </div>
               </section>
 
-              <section className="rounded-xl border border-amber-200 bg-amber-50 p-4">
-                <h2 className="text-sm font-semibold text-amber-950">Pavement sunlight</h2>
-                <p className="mt-1 text-sm leading-relaxed text-amber-900">
-                  Sunlight percentages are not calculated yet. Only separately mapped OSM sidewalk ways have pavement geometry; missing sidewalks and widths are not guessed.
+              <section className="rounded-xl border border-slate-200 bg-white p-4">
+                <h2 className="text-sm font-semibold text-slate-900">Pavement direct sunlight</h2>
+                <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                  Select a street, choose a Barcelona local date and time, then calculate direct-sun visibility on its explicitly mapped sidewalk lines.
                 </p>
+                <div className="mt-3 grid grid-cols-2 gap-2">
+                  <label className="text-xs text-slate-600">
+                    Date
+                    <input
+                      type="date"
+                      value={analysisDate}
+                      onChange={(event) => {
+                        setAnalysisDate(event.target.value);
+                        setExposureResults(null);
+                      }}
+                      className="mt-1 w-full rounded-md border border-slate-300 px-2 py-2 text-sm text-slate-900"
+                    />
+                  </label>
+                  <label className="text-xs text-slate-600">
+                    Local time
+                    <input
+                      type="time"
+                      value={analysisTime}
+                      onChange={(event) => {
+                        setAnalysisTime(event.target.value);
+                        setExposureResults(null);
+                      }}
+                      className="mt-1 w-full rounded-md border border-slate-300 px-2 py-2 text-sm text-slate-900"
+                    />
+                  </label>
+                </div>
+                <button
+                  type="button"
+                  onClick={runSidewalkAnalysis}
+                  disabled={!selectedRoad || selectedSidewalks.length === 0}
+                  className="mt-3 w-full rounded-lg bg-slate-900 px-3 py-2.5 text-sm font-medium text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  Calculate selected street
+                </button>
+                {analysisError && <p className="mt-2 text-xs text-red-700">{analysisError}</p>}
+                {!selectedRoad && (
+                  <p className="mt-2 text-xs text-slate-500">Choose a street above to enable the calculation.</p>
+                )}
+                {selectedRoad && selectedSidewalks.length === 0 && (
+                  <p className="mt-2 text-xs text-amber-800">No explicit sidewalk lines are mapped for this street. No result can be calculated.</p>
+                )}
+                {exposureResults && (
+                  <div className="mt-4 space-y-3">
+                    <div className="text-xs font-medium text-slate-700">
+                      {selectedRoadName} · {analysisDate} · {analysisTime}
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <ExposureStat label="Left of mapped road" value={exposureSummary.left.pct} ways={exposureSummary.left.ways} />
+                      <ExposureStat label="Right of mapped road" value={exposureSummary.right.pct} ways={exposureSummary.right.ways} />
+                    </div>
+                    {exposureSummary.unassigned.ways > 0 && (
+                      <ExposureStat label="Side not assigned" value={exposureSummary.unassigned.pct} ways={exposureSummary.unassigned.ways} />
+                    )}
+                    <div className="space-y-1">
+                      {exposureResults.map((item) => (
+                        <div key={item.featureId} className="flex items-center justify-between gap-2 border-t border-slate-100 pt-2 text-xs">
+                          <span className="text-slate-600">{item.side === 'left' ? 'Left' : item.side === 'right' ? 'Right' : 'Unassigned'} · {item.name}</span>
+                          <strong className="tabular-nums text-slate-900">{item.totalSamples ? `${item.sunlitPct}%` : 'No samples'}</strong>
+                        </div>
+                      ))}
+                    </div>
+                    <p className="text-xs leading-relaxed text-slate-500">
+                      Percentages are the share of 5 m-spaced sample points with an unobstructed direct-sun ray, not the share of pavement area or the number of daylight hours.
+                    </p>
+                  </div>
+                )}
               </section>
             </aside>
           </div>
 
           <div className="rounded-xl border border-slate-200 bg-white p-4 text-xs leading-relaxed text-slate-600">
-            <strong className="text-slate-800">Data notes:</strong> building footprints are source 3D mesh components, not guaranteed one per cadastral building. Street lines and explicit sidewalks are © OpenStreetMap contributors (ODbL 1.0). Block cells are derived from road centre-lines and are not surveyed municipal façade boundaries. The municipal 1:1000 vector dataset could not be retrieved by the build server.
+            <strong className="text-slate-800">Data notes:</strong> building footprints are source 3D mesh components, not guaranteed one per cadastral building. Sunlight uses a simplified horizontal-ground ray test, 5 m-spaced sidewalk samples, source mesh heights and a 2.5 m ray step. It does not model terrain elevation, vegetation, balconies, overhangs or diffuse sky light. Percentages describe sampled points, not pavement area or daily duration. Street lines and explicit sidewalks are © OpenStreetMap contributors (ODbL 1.0). Block cells are derived from road-centreline polygonisation and are not surveyed municipal façade/block polygons. The municipal 1:1000 vector dataset could not be retrieved by the build server.
           </div>
         </>
       )}
     </section>
+  );
+}
+
+function ExposureStat({ label, value, ways }: { label: string; value: number | null; ways: number }) {
+  return (
+    <div className="rounded-lg bg-slate-50 p-2.5">
+      <div className="text-xs text-slate-500">{label}</div>
+      <div className="mt-1 font-mono text-lg font-semibold tabular-nums text-slate-900">
+        {value === null ? '—' : `${value}%`}
+      </div>
+      <div className="text-xs text-slate-500">{ways} mapped sidewalk ways</div>
+    </div>
   );
 }
 

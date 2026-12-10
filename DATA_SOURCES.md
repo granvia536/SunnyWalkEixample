@@ -33,10 +33,18 @@ The ICGC also publishes a 1 m normalized digital surface/height model derived fr
 
 ## Solar calculations
 
-- Solar position: retain the NOAA/Meeus calculation in `src/lib/solar.ts`, using Europe/Madrid local time.
-- Geometry: cast rays from multiple sample points across each pavement, not merely a single centreline.
-- Building heights: use measured values where available; otherwise mark values as estimates and expose their provenance.
-- Weather: retain Open-Meteo for cloud/weather context, but keep geometric direct-sun exposure separate from cloud-adjusted exposure.
+The first calculation stage is implemented in `src/lib/districtSolar.ts` and is launched from the selected-street panel in `src/components/DistrictExplorer.tsx`.
+
+- Solar position: uses the NOAA/Meeus calculation in `src/lib/solar.ts`, at the app's Barcelona reference coordinates and the selected Europe/Madrid local date and time.
+- Sample locations: each explicitly mapped OSM sidewalk LineString is sampled at approximately 5 m intervals along its length. This is a line-sample percentage, not a pavement-area percentage.
+- Shadow test: for each sample, a horizontal ray is cast towards the sun. The ray is checked at 2.5 m intervals, up to 240 m, against the indexed reconstructed building footprints. A building blocks the sample when its source mesh height is above the ray at that point.
+- Output: results are shown separately for sidewalk ways classified left and right of the OSM road-way direction, with unassigned ways reported separately. The selected sidewalk lines are coloured by the calculated point-sample percentage.
+- Height source: municipal mesh component height (`Z_MAX_VOL - Z_MIN_VOL`), not a guessed standard storey height.
+- Weather: these values represent geometric direct-beam visibility only. Cloud cover, diffuse sky light and weather transmission are not applied.
+
+Known approximations: the ray test assumes a level ground plane and compares the ray height with each component's height above its own base. It does not model terrain elevation differences between the sidewalk and building, vegetation, balconies, roof overhangs, glass reflection, or diffuse skylight. The finite ray step can miss very narrow obstructions. Mesh components may overlap or represent parts of a larger building. OSM side labels are relative to the direction of each road way, not compass directions. No sidewalk width is assumed, and absent pavement geometry produces no result.
+
+This is the first implementation stage only. Per-block summaries, time-of-day timelines, daily duration totals, pavement-area weighting and validation against the municipal topographic pavement polygons remain future work.
 
 ## Attribution and licences
 
@@ -49,4 +57,4 @@ The ICGC also publishes a 1 m normalized digital surface/height model derived fr
 
 The initial boundary file is only the geographic scope and remains provisional (2020 conversion). The building mesh components, OSM street centre-lines, explicitly mapped sidewalk ways and derived block cells are now published and displayed in the district map.
 
-The municipal topographic GeoPackage and street gazetteer could not be downloaded by the GitHub runner because the source server returned HTTP 403. Explicit sidewalk coverage may be incomplete, and derived blocks do not represent surveyed façade boundaries. The map labels these limitations. Pavement sunlight results are not yet calculated; per-side shadow modelling must be added before the app can report sunlight percentages.
+The municipal topographic GeoPackage and street gazetteer could not be downloaded by the GitHub runner because the source server returned HTTP 403. Explicit sidewalk coverage may be incomplete, and derived blocks do not represent surveyed façade boundaries. The map labels these limitations. A first-pass selected-street direct-sun calculation is implemented for explicitly mapped sidewalk lines. It reports 5 m-spaced point-sample visibility separately for left/right OSM road-way sides. It is not yet a per-block daily timeline or an area-weighted pavement percentage. The horizontal-ground, finite-step ray assumptions and missing OSM sidewalk coverage are disclosed in the app.

@@ -23,17 +23,18 @@ The intended interface is a map with selectable streets and individual street bl
 - [x] Municipal 3D building mesh components and heights imported (39,329 source objects).
 - [x] Interactive district map with neighbourhood, street and block selection.
 - [ ] Municipal surveyed façade/block and complete pavement polygons.
-- [ ] Per-pavement solar ray tracing and sunlight timeline.
+- [x] First-pass direct-sun ray analysis for explicitly mapped sidewalk ways on a selected street.
+- [ ] Per-block, per-pavement sunlight timeline and area-weighted exposure.
 - [ ] Final Android/PWA build verification.
 
 The district map is now the default view. The original single-corridor Consell de Cent model remains available as a reference only; its assumed 21.5 m building height and corridor geometry must not be applied to every street in Eixample.
 
 The municipal SLPK was retrieved and processed on GitHub Actions. The resulting files are now in `public/data/buildings/`: 15,352 objects for L'Antiga Esquerra, 13,721 for La Nova Esquerra and 10,256 for Sant Antoni. Each record contains source base and top elevations and a footprint reconstructed from the lowest mesh triangles. These are source mesh objects/components, not guaranteed one feature per cadastral building. See `public/data/building-extraction-manifest.json`.
 
-The municipal 1:1000 topographic GeoPackage download returned HTTP 403 to the GitHub runner, so it has not been imported. The current map uses 1,007 OSM street-centreline segments, 1,084 explicitly mapped sidewalk ways and 340 block cells derived from street-centreline polygonisation across the three neighbourhoods. Sidewalk coverage may be incomplete; no pavement widths or offsets are invented. Derived block cells are not surveyed façade boundaries. The district map displays these layers and exposes the data limitations. Solar exposure is not yet calculated.
+The municipal 1:1000 topographic GeoPackage download returned HTTP 403 to the GitHub runner, so it has not been imported. The current map uses 1,007 OSM street-centreline segments, 1,084 explicitly mapped sidewalk ways and 340 block cells derived from street-centreline polygonisation across the three neighbourhoods. Sidewalk coverage may be incomplete; no pavement widths or offsets are invented. Derived block cells are not surveyed façade boundaries. The district map displays these layers and exposes the data limitations. A first-pass direct-sun calculation is now available for the explicitly mapped sidewalk ways belonging to a selected street. It reports the percentage of 5 m-spaced sample points that have an unobstructed ray to the sun at the chosen Barcelona local date and time. It does not yet calculate a whole block's daily sunlight duration or a pavement-area percentage.
 
 ## Data quality
 
-Sunlight results will distinguish measured building heights from estimated heights. Where a building height or footprint is missing, the app must disclose that limitation rather than presenting a precise-looking result as verified.
+First-pass sunlight results use the source 3D mesh heights and reconstructed footprints. They are approximate direct-beam visibility samples, not a full physical simulation: terrain elevation, vegetation, balconies, overhangs and diffuse sky light are not modelled. A mapped sidewalk line is not a surveyed pavement polygon. Where a sidewalk is absent from OSM, no result is inferred.
 
 See [DATA_SOURCES.md](./DATA_SOURCES.md) for source and licensing notes.
