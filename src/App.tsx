@@ -200,6 +200,7 @@ export default function App() {
       )}
 
       <main id="top" className={viewMode === 'district' ? "relative h-[100dvh] min-h-0 w-full flex-1 overflow-hidden" : "mx-auto w-full max-w-7xl flex-1 px-4 sm:px-6 py-6 sm:py-8"}>
+        {viewMode !== 'district' && (
         {/* Compact View & Time Controls Strip */}
         <div className="mb-6 flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4">
           <div className="flex items-center gap-3">
@@ -283,6 +284,7 @@ export default function App() {
           </div>
           )}
         </div>
+        )}
 
         {/* VIEW 1: WIDGET MODE */}
         {viewMode === 'widget' && (
@@ -515,7 +517,7 @@ export default function App() {
         </div>
       </footer>}
 
-      <OfflineIndicator />
+      {viewMode !== 'district' && <OfflineIndicator />}
     </div>
   );
 }
