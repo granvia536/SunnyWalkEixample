@@ -1,0 +1,82 @@
+name: Import OpenStreetMap street and sidewalk layers
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/import-osm-layers.yml"
+      - "scripts/fetch-osm-network.py"
+      - "public/data/neighbourhoods.geojson"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: osm-neighbourhood-import
+  cancel-in-progress: false
+
+jobs:
+  fetch-and-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install GIS dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install requests shapely pyproj numpy
+
+      - name: Validate committed building geometry and height layers
+        run: |
+          python - <<'PY'
+          import gzip, json, math
+          from pathlib import Path
+          from shapely.geometry import shape
+
+          manifest = json.loads(Path("public/data/buildings/manifest.json").read_text())
+          for code in ("08", "09", "10"):
+              path = Path(f"public/data/buildings/buildings_{code}.geojson.gz")
+              with gzip.open(path, "rt", encoding="utf-8") as handle:
+                  collection = json.load(handle)
+              features = collection["features"]
+              expected = manifest["feature_counts"][code]["features"]
+              assert len(features) == expected, (code, len(features), expected)
+              ids = set()
+              for feature in features:
+                  object_id = feature["properties"]["objectid"]
+                  assert object_id not in ids, (code, object_id)
+                  ids.add(object_id)
+                  height = feature["properties"]["height_m"]
+                  assert math.isfinite(height) and 1.5 <= height <= 250
+                  geometry = shape(feature["geometry"])
+                  assert geometry.is_valid and not geometry.is_empty
+              print(f"{code}: {len(features)} valid building mesh objects; unique IDs; valid heights")
+          PY
+
+      - name: Fetch and prepare OSM street, sidewalk and block layers
+        run: |
+          python scripts/fetch-osm-network.py \
+            --boundary public/data/neighbourhoods.geojson \
+            --output-dir public/data/osm
+
+      - name: Commit OSM street, sidewalk and derived block data
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add public/data/osm
+          if git diff --cached --quiet; then
+            echo "OSM layers are already up to date."
+          else
+            git commit -m "Add OSM streets sidewalks and derived blocks"
+            git push
+          fi

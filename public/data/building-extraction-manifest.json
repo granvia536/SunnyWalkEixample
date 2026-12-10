@@ -1,5 +1,6 @@
 {
   "source_file": "Ciutat_Model_Edificacions_3D.slpk",
+  "source_size_bytes": 550502959,
   "source_sha256": "04e4f875e2c3981fe725a66704d4c9af653faa6fed67821eb99c40ada2dfe77a",
   "source_metadata": {
     "i3s_version": "1.10",
@@ -23,34 +24,42 @@
     "feature_definition": "One source 3D mesh object/component per feature; not a cadastral building aggregation.",
     "footprint_method": "Union of lowest-level mesh triangles for each feature, transformed from EPSG:3857 to WGS84.",
     "output_crs": "OGC:CRS84 / EPSG:4326",
-    "invalid_or_tiny_features_skipped": 394,
-    "geometry_validation": "All exported geometries valid; object IDs unique within each neighbourhood."
+    "target_nodes": 156,
+    "invalid_height_features_skipped": 130,
+    "tiny_or_empty_footprints_skipped": 264,
+    "local_geometry_validation": "All exported geometries valid; object IDs unique within each neighbourhood."
   },
   "neighbourhoods": {
     "10": {
+      "name": "Sant Antoni",
       "features": 10256,
       "min_height_m": 1.51,
-      "median_height_m": 24.005,
+      "median_height_m": 24.003,
       "max_height_m": 43.364,
-      "compressed_bytes": 1348876,
-      "sha256": "e02f83e396e5e0d7465ec68eb3bf32b900646a7e6e91713b12ad921be249c7d2"
+      "output_file": "public/data/buildings/buildings_10.geojson.gz",
+      "compressed_bytes": 1345594,
+      "git_blob_sha1": "ec93c578f09063c238665f05829aea6a6677315b"
     },
     "08": {
+      "name": "L'Antiga Esquerra de l'Eixample",
       "features": 15352,
       "min_height_m": 1.501,
       "median_height_m": 23.8,
       "max_height_m": 79.651,
-      "compressed_bytes": 2064777,
-      "sha256": "aa0158d0f70d0260a0fc7d9b701ea97a5173e265ff68f2a42b381fee266090c6"
+      "output_file": "public/data/buildings/buildings_08.geojson.gz",
+      "compressed_bytes": 2059249,
+      "git_blob_sha1": "933f7014e96f4fcf43c03c8f6eae516135b90139"
     },
     "09": {
+      "name": "La Nova Esquerra de l'Eixample",
       "features": 13721,
       "min_height_m": 1.506,
       "median_height_m": 24.917,
       "max_height_m": 62.482,
-      "compressed_bytes": 1879660,
-      "sha256": "044d0d1088904421456222ff8e3bacc196e7e9f34c601705c3e922d5246d2503"
+      "output_file": "public/data/buildings/buildings_09.geojson.gz",
+      "compressed_bytes": 1875001,
+      "git_blob_sha1": "86a17276c6aa4dc875ea54b441ecfeb0d8bed588"
     }
   },
-  "note": "These are source mesh components, not guaranteed one feature per cadastral building. They are an input layer for later building-shadow calculations, not yet pavement sunlight results."
+  "note": "These are source mesh components, not guaranteed one feature per cadastral building. They are an input layer for later building-shadow calculations, not pavement sunlight results."
 }

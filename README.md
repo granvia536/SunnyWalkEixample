@@ -17,18 +17,21 @@ The intended interface is a map with selectable streets and individual street bl
 - [x] Separate repository created.
 - [x] SunnyWalk application baseline copied without changing the original repository.
 - [x] Initial three-neighbourhood boundary layer added.
-- [ ] Street and block geometry.
-- [x] 2026 municipal 3D building package received, integrity-tested and extracted for the three target neighbourhoods.
+- [ ] Street centre-lines and block selection geometry.
+- [x] 2026 municipal 3D building package retrieved by GitHub Actions, integrity-checked and extracted.
+- [x] Three neighbourhood-specific building GeoJSON layers committed to the repository (39,329 source mesh objects).
 - [x] Reproducible SLPK extraction script and extraction manifest committed.
-- [ ] Generated building GeoJSON deployed to the repository and integrated into the app.
-- [ ] Pavement polygons and street-side geometry extracted from the municipal 1:1000 topographic GeoPackage.
+- [ ] Explicit sidewalk ways and derived block polygons imported from OpenStreetMap.
+- [ ] Per-pavement solar ray tracing.
 - [ ] Per-pavement solar ray tracing.
 - [ ] Interactive district map and street/block inspector.
 - [ ] Android/PWA build verification.
 
 The original single-corridor model is retained as a reference only. Its assumed 21.5 m building height and Consell de Cent corridor geometry must not be applied to every street in Eixample.
 
-The supplied municipal SLPK has been inspected and processed locally. The extraction produced 39,329 source 3D mesh objects across the three neighbourhoods (15,352 / 13,721 / 10,256). Each record carries the source base and top elevations and a footprint reconstructed from the lowest mesh triangles. These are source mesh objects, not a guarantee of one feature per cadastral building. See `public/data/building-extraction-manifest.json`. The GitHub Actions import workflow attempts to retrieve the source from the supplied WeTransfer link and publish the extracted GeoJSON without requiring a local download.
+The municipal SLPK was retrieved and processed on GitHub Actions. The resulting files are now in `public/data/buildings/`: 15,352 objects for L'Antiga Esquerra, 13,721 for La Nova Esquerra and 10,256 for Sant Antoni. Each record contains source base and top elevations and a footprint reconstructed from the lowest mesh triangles. These are source mesh objects/components, not guaranteed one feature per cadastral building. See `public/data/building-extraction-manifest.json`.
+
+The municipal 1:1000 topographic GeoPackage download returned HTTP 403 to the GitHub runner, so it has not been imported. The current street-data pipeline uses OpenStreetMap for mapped street centre-lines, explicitly mapped sidewalk ways and derived block polygons. Sidewalk coverage may be incomplete; no pavement widths or offsets are invented. Derived block polygons are based on street centre-lines, not surveyed façade boundaries.
 
 ## Data quality
 

@@ -1,189 +1,20 @@
-name: Import Barcelona GIS source data
+name: Re-extract Barcelona 3D building data
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - ".github/workflows/import-barcelona-gis.yml"
-      - "scripts/extract-barcelona-buildings.py"
-      - "scripts/download-wetransfer.py"
-      - "public/data/building-extraction-manifest.json"
   workflow_dispatch:
 
 permissions:
   contents: write
 
-concurrency:
-  group: barcelona-gis-import
-  cancel-in-progress: false
-
 jobs:
-  import-and-inspect:
+  extract:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-        with:
-          persist-credentials: true
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-
-      - name: Install building extraction dependencies
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install numpy shapely pyproj requests
-
-      - name: Retrieve the supplied WeTransfer source package
-        id: wetransfer
-        continue-on-error: true
-        run: |
-          python scripts/download-wetransfer.py \
-            "https://we.tl/t-fgLg2ATUDV5BHdAs" \
-            "/tmp/barcelona-source-transfer.zip"
-
-      - name: Extract the SLPK from the transfer archive
-        id: slpk
-        if: steps.wetransfer.outcome == 'success'
-        run: |
-          python - <<'PY'
-          import re
-          import shutil
-          import tempfile
-          import zipfile
-          from pathlib import Path
-
-          source = Path("/tmp/barcelona-source-transfer.zip")
-          output = Path("/tmp/Ciutat_Model_Edificacions_3D.slpk")
-          visited = set()
-
-          def search_zip(path: Path, depth: int = 0):
-              if depth > 5 or path in visited:
-                  return False
-              visited.add(path)
-              with zipfile.ZipFile(path) as archive:
-                  names = archive.namelist()
-                  # An SLPK is itself a ZIP container; detect its I3S root metadata.
-                  if "3dSceneLayer.json.gz" in names and "nodes/root/3dNodeIndexDocument.json.gz" in names:
-                      shutil.copyfile(path, output)
-                      return True
-
-                  infos = [item for item in archive.infolist() if not item.is_dir()]
-                  print("Archive entries:", [(item.filename, item.file_size) for item in infos[:30]])
-
-                  part_infos = []
-                  for item in infos:
-                      match = re.search(r"\.part(\d+)$", Path(item.filename).name, re.I)
-                      if match:
-                          part_infos.append((int(match.group(1)), item))
-                  if part_infos:
-                      part_infos.sort(key=lambda pair: pair[0])
-                      joined = Path(tempfile.gettempdir()) / ("reassembled-" + str(depth) + ".zip")
-                      with joined.open("wb") as target:
-                          for _, item in part_infos:
-                              with archive.open(item) as part:
-                                  shutil.copyfileobj(part, target, length=4 * 1024 * 1024)
-                      print("Reassembled numbered parts:", len(part_infos), joined.stat().st_size, "bytes")
-                      if not zipfile.is_zipfile(joined):
-                          raise SystemExit("Numbered parts did not reassemble into a valid ZIP archive.")
-                      return search_zip(joined, depth + 1)
-
-                  for item in infos:
-                      name = Path(item.filename).name.lower()
-                      if name.endswith(".slpk") or name.endswith(".zip"):
-                          nested = Path(tempfile.gettempdir()) / ("nested-" + str(depth) + "-" + str(len(visited)) + ".zip")
-                          with archive.open(item) as src, nested.open("wb") as dst:
-                              shutil.copyfileobj(src, dst, length=4 * 1024 * 1024)
-                          if search_zip(nested, depth + 1):
-                              return True
-              return False
-
-          if not zipfile.is_zipfile(source):
-              raise SystemExit("WeTransfer response is not a ZIP-compatible SLPK archive.")
-          if not search_zip(source):
-              raise SystemExit("No I3S SLPK was found after checking the transfer and nested archives.")
-          with zipfile.ZipFile(output) as slpk:
-              required = {"3dSceneLayer.json.gz", "nodes/root/3dNodeIndexDocument.json.gz"}
-              if not required.issubset(set(slpk.namelist())):
-                  raise SystemExit("Extracted file is not a valid I3S Scene Layer Package.")
-          print(f"Verified SLPK: {output.stat().st_size:,} bytes")
-          PY
-
-      - name: Extract neighbourhood building geometry and heights
-        if: steps.slpk.outcome == 'success'
-        run: |
-          python scripts/extract-barcelona-buildings.py \
-            /tmp/Ciutat_Model_Edificacions_3D.slpk \
-            --output-dir public/data/buildings
-
-      - name: Commit extracted building data
-        if: steps.slpk.outcome == 'success'
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add public/data/buildings
-          if git diff --cached --quiet; then
-            echo "Building data already matches the generated output."
-          else
-            git commit -m "Add extracted Barcelona 3D building data"
-            git push
-          fi
-
-      - name: Install GDAL for municipal topography inspection
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y gdal-bin
-
-      - name: Download Barcelona 1:1000 topographic GeoPackage
-        id: topography
-        continue-on-error: true
-        run: |
-          curl --fail --location --show-error \
-            --retry 4 --retry-all-errors --connect-timeout 30 \
-            --user-agent "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36" \
-            --referer "https://opendata-ajuntament.barcelona.cat/data/en/dataset/mapa-base-topografic" \
-            --cookie-jar /tmp/barcelona-cookies.txt \
-            "https://opendata-ajuntament.barcelona.cat/data/dataset/6db9ee2c-42fe-44c0-90bf-177146bf6c4d/resource/61910699-5fe9-48e6-981f-fcf3266e3472/download" \
-            --output /tmp/Topografic_1-1000.gpkg
-          test -s /tmp/Topografic_1-1000.gpkg
-          ls -lh /tmp/Topografic_1-1000.gpkg
-
-      - name: Inspect municipal street, block and pavement layers
-        if: steps.topography.outcome == 'success'
-        run: |
-          ogrinfo -ro -so -al /tmp/Topografic_1-1000.gpkg > /tmp/topography-layer-report.txt
-          echo "Layer names and feature counts:"
-          grep -E '^([0-9]+:|Geometry:|Feature Count:|Layer SRS WKT:)' /tmp/topography-layer-report.txt | head -400
-          cp /tmp/topography-layer-report.txt topography-layer-report.txt
-
-      - name: Download official Barcelona street gazetteer
-        continue-on-error: true
-        run: |
-          curl --fail --location --show-error --retry 3 \
-            --user-agent "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36" \
-            --referer "https://opendata-ajuntament.barcelona.cat/data/en/dataset/carrerer" \
-            --cookie /tmp/barcelona-cookies.txt \
-            "https://opendata-ajuntament.barcelona.cat/data/dataset/d7802fd1-cdfb-4562-9148-d18722d7e2d8/resource/f0ee7ace-28ee-41ba-85d3-44f053bdac3a/download" \
-            --output /tmp/carrerer.json
-          python - <<'PY'
-          import json
-          with open("/tmp/carrerer.json", encoding="utf-8") as handle:
-              data = json.load(handle)
-          print("Street gazetteer JSON loaded:", type(data).__name__)
-          if isinstance(data, dict):
-              print("Top-level keys:", list(data)[:20])
-          elif isinstance(data, list):
-              print("Street records:", len(data))
-          PY
-
-      - name: Upload municipal topography inspection report
-        if: steps.topography.outcome == 'success'
-        uses: actions/upload-artifact@v4
-        with:
-          name: barcelona-topography-layer-report
-          path: topography-layer-report.txt
-          if-no-files-found: warn
-          retention-days: 14
+      - run: |
+          python -m pip install numpy shapely pyproj
+          echo "This workflow requires the SLPK to be supplied by an operator."
+          echo "The extracted production layers are already committed under public/data/buildings/."
