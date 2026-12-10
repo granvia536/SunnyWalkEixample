@@ -1,0 +1,44 @@
+{
+  "source": "OpenStreetMap",
+  "licence": "Open Database License (ODbL) 1.0",
+  "attribution": "© OpenStreetMap contributors",
+  "retrieved_utc": "2026-12-10T10:40:32.002312+00:00",
+  "overpass_endpoint": "https://ovp.dresel.systems/api/interpreter",
+  "query_scope": "ways tagged highway within the combined bounding box, clipped to the three provisional neighbourhood boundaries",
+  "neighbourhoods": {
+    "08": {
+      "name": "L'Antiga Esquerra de l'Eixample",
+      "road_segments": 337,
+      "roads_with_sidewalk_tags": 18,
+      "explicit_sidewalk_segments": 381,
+      "sidewalk_left_of_osm_way": 171,
+      "sidewalk_right_of_osm_way": 207,
+      "derived_block_polygons": 107
+    },
+    "09": {
+      "name": "La Nova Esquerra de l'Eixample",
+      "road_segments": 381,
+      "roads_with_sidewalk_tags": 25,
+      "explicit_sidewalk_segments": 419,
+      "sidewalk_left_of_osm_way": 185,
+      "sidewalk_right_of_osm_way": 222,
+      "derived_block_polygons": 122
+    },
+    "10": {
+      "name": "Sant Antoni",
+      "road_segments": 289,
+      "roads_with_sidewalk_tags": 12,
+      "explicit_sidewalk_segments": 284,
+      "sidewalk_left_of_osm_way": 124,
+      "sidewalk_right_of_osm_way": 156,
+      "derived_block_polygons": 111
+    }
+  },
+  "limitations": [
+    "Sidewalk geometry is exported only for ways explicitly tagged footway=sidewalk in OpenStreetMap.",
+    "A road's sidewalk=yes/both/left/right tag records mapped presence but is not a sidewalk polygon or centre-line.",
+    "No pavement width or offset is invented where the source does not provide it.",
+    "Block polygons are derived from OSM street centre-lines and neighbourhood boundaries; they are not surveyed municipal façade/block polygons.",
+    "Neighbourhood boundaries currently use the provisional boundary GeoJSON already in this repository."
+  ]
+}
