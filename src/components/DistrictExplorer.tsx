@@ -139,6 +139,28 @@ function featureCentre(feature: GeoFeature): [number, number] {
   ], [0, 0]);
 }
 
+function findEntencaDiputacioIntersection(roads: GeoFeature[]): [number, number] | null {
+  const entenca = roads.filter((road) => getRoadLabel(road).toLocaleLowerCase().includes('entenca'));
+  const diputacio = roads.filter((road) => getRoadLabel(road).toLocaleLowerCase().includes('diputacio'));
+  for (const aRoad of entenca) for (const bRoad of diputacio) {
+    for (const aLine of lineCoordinates(aRoad.geometry)) for (const bLine of lineCoordinates(bRoad.geometry)) {
+      for (let i = 1; i < aLine.length; i += 1) for (let j = 1; j < bLine.length; j += 1) {
+        const [ax, ay] = aLine[i - 1]; const [bx, by] = aLine[i];
+        const [cx, cy] = bLine[j - 1]; const [dx, dy] = bLine[j];
+        const denominator = (ax - bx) * (cy - dy) - (ay - by) * (cx - dx);
+        if (Math.abs(denominator) < 1e-12) continue;
+        const determinantA = ax * by - ay * bx;
+        const determinantB = cx * dy - cy * dx;
+        const x = (determinantA * (cx - dx) - (ax - bx) * determinantB) / denominator;
+        const y = (determinantA * (cy - dy) - (ay - by) * determinantB) / denominator;
+        const within = (value: number, p: number, q: number) => value >= Math.min(p, q) - 1e-7 && value <= Math.max(p, q) + 1e-7;
+        if (within(x, ax, bx) && within(y, ay, by) && within(x, cx, dx) && within(y, cy, dy)) return [x, y];
+      }
+    }
+  }
+  return null;
+}
+
 function drawLine(
   context: CanvasRenderingContext2D,
   coordinates: number[][],
@@ -254,8 +276,6 @@ function DistrictCanvas({
   liveCloudCover,
   livePrecipitation,
   backgroundColour,
-  gpsPosition,
-  gpsReady,
   onSelectBlock,
   onSelectRoad,
 }: {
@@ -267,16 +287,14 @@ function DistrictCanvas({
   liveCloudCover: number | null;
   livePrecipitation: boolean;
   backgroundColour: string;
-  gpsPosition: [number, number] | null;
-  gpsReady: boolean;
   onSelectBlock: (id: string | null) => void;
   onSelectRoad: (name: string) => void;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [size, setSize] = useState({ width: 900, height: 600 });
+  const [size, setSize] = useState({ width: 0, height: 0 });
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
-  const [rotation, setRotation] = useState(-20);
+  const rotation = 0;
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const gesture = useRef<{ distance: number; angle: number; zoom: number; rotation: number; panX: number; panY: number; x: number; y: number } | null>(null);
   const moved = useRef(false);
@@ -342,30 +360,30 @@ function DistrictCanvas({
   }, []);
 
   useEffect(() => {
-    if (!gpsReady || framedData.current === data || size.width <= 320 || size.height <= 420) return;
-
-    const targetBlock = gpsPosition
-      ? data.blocks.find((block) => pointInGeometry(gpsPosition, block.geometry))
-        ?? data.blocks.reduce<GeoFeature | null>((nearest, block) => {
-          if (!nearest) return block;
-          const candidate = mercator(featureCentre(block));
-          const current = mercator(featureCentre(nearest));
-          const target = mercator(gpsPosition);
-          return Math.hypot(candidate[0] - target[0], candidate[1] - target[1])
-            < Math.hypot(current[0] - target[0], current[1] - target[1]) ? block : nearest;
-        }, null)
-      : null;
-    const targetPoint = targetBlock ? featureCentre(targetBlock) : featureCentre(data.boundary);
+    if (framedData.current === data || size.width <= 320 || size.height <= 420) return;
+    const intersection = findEntencaDiputacioIntersection(data.roads);
+    const entencaRoad = data.roads.find((road) => getRoadLabel(road).toLocaleLowerCase().includes('entenca'));
+    const targetPoint = intersection ?? (entencaRoad ? lineCoordinates(entencaRoad.geometry)[0]?.[0] : null) ?? featureCentre(data.boundary);
+    const targetBlock = data.blocks.find((block) => pointInGeometry(targetPoint, block.geometry))
+      ?? data.blocks.reduce<GeoFeature | null>((nearest, block) => {
+        if (!nearest) return block;
+        const candidate = mercator(featureCentre(block));
+        const current = mercator(featureCentre(nearest));
+        const target = mercator(targetPoint);
+        return Math.hypot(candidate[0] - target[0], candidate[1] - target[1])
+          < Math.hypot(current[0] - target[0], current[1] - target[1]) ? block : nearest;
+      }, null);
     const [screenX, screenY] = view.project(targetPoint);
-    const openingZoom = 6.5;
+    const openingZoom = 10.5;
     setZoom(openingZoom);
     setPan({
       x: size.width * 0.5 - (screenX - size.width * 0.5) * openingZoom,
-      y: size.height * 0.52 - (screenY - size.height * 0.5) * openingZoom,
+      y: size.height * 0.5 - (screenY - size.height * 0.5) * openingZoom,
     });
+    setSelectedRoadName('Carrer d’Entença');
     if (targetBlock) onSelectBlock(String(targetBlock.id));
     framedData.current = data;
-  }, [data, gpsPosition, gpsReady, size, view, onSelectBlock]);
+  }, [data, size, view, onSelectBlock]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -400,21 +418,16 @@ function DistrictCanvas({
       drawPolygon(context, polygon, view.project);
     }
 
-    // Sort buildings from the far side of the view to the near side before extrusion.
-    const buildingsInDrawOrder = data.buildings.map((building) => {
-      const firstPolygon = polygonCoordinates(building.geometry)[0];
-      const ring = firstPolygon?.[0] ?? [];
-      const centre = ring.length
-        ? ring.reduce<[number, number]>((sum, point) => [sum[0] + point[0] / ring.length, sum[1] + point[1] / ring.length], [0, 0])
-        : [0, 0] as [number, number];
-      return { building, depth: view.project(centre)[1] };
-    }).sort((a, b) => a.depth - b.depth);
-
-    // Extrude the municipal building meshes using their recorded source heights.
-    for (const item of buildingsInDrawOrder) {
-      const height = Number(item.building.properties.height_m) || 0;
-      for (const polygon of polygonCoordinates(item.building.geometry)) {
-        drawBuilding3D(context, polygon, view.project, view.projectHeight, height);
+    // Flat building footprints only. Skip buildings outside the visible phone viewport.
+    for (const building of data.buildings) {
+      const centre = featureCentre(building);
+      const [cx, cy] = view.project(centre);
+      if (cx < -80 || cx > size.width + 80 || cy < -80 || cy > size.height + 80) continue;
+      for (const polygon of polygonCoordinates(building.geometry)) {
+        context.fillStyle = '#26384B';
+        context.strokeStyle = 'rgba(205,220,238,0.28)';
+        context.lineWidth = 0.45;
+        drawPolygon(context, polygon, view.project);
       }
     }
 
@@ -487,7 +500,7 @@ function DistrictCanvas({
       let angleDelta = angle - start.angle;
       if (angleDelta > 180) angleDelta -= 360;
       if (angleDelta < -180) angleDelta += 360;
-      setRotation(start.rotation + angleDelta);
+      // Map orientation stays fixed: Diputació horizontal, Entença vertical.
     } else if (pts.length === 1) {
       const dx = event.clientX - start.x;
       const dy = event.clientY - start.y;
@@ -576,18 +589,14 @@ function DistrictCanvas({
         <div className="h-px bg-slate-200" />
         <button type="button" aria-label="Zoom out" onClick={() => changeZoom(1 / 1.5)} className="h-12 w-12 text-2xl text-white active:bg-white/10">−</button>
         <div className="h-px bg-slate-200" />
-        <button type="button" aria-label="Rotate map left" onClick={() => setRotation(value => value - 15)} className="h-11 w-12 text-lg text-slate-200 active:bg-white/10">↶</button>
-        <div className="h-px bg-slate-200" />
-        <button type="button" aria-label="Rotate map right" onClick={() => setRotation(value => value + 15)} className="h-11 w-12 text-lg text-slate-700">↷</button>
-        <div className="h-px bg-slate-200" />
-        <button type="button" aria-label="Reset map view" onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }); setRotation(-20); }} className="h-11 w-12 text-xs font-semibold text-slate-200 active:bg-white/10">Reset</button>
+        <button type="button" aria-label="Reset map view" onClick={() => { framedData.current = null; setZoom(1); setPan({ x: 0, y: 0 }); }} className="h-11 w-12 text-xs font-semibold text-slate-200 active:bg-white/10">Reset</button>
       </div>
     </div>
   );
 }
 
 export function DistrictExplorer({ onBack }: { onBack: () => void }) {
-  const [neighbourhoodCode, setNeighbourhoodCode] = useState('08');
+  const [neighbourhoodCode, setNeighbourhoodCode] = useState('10');
   const [data, setData] = useState<DistrictData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -603,42 +612,6 @@ export function DistrictExplorer({ onBack }: { onBack: () => void }) {
   const [liveCloudCover, setLiveCloudCover] = useState<number | null>(null);
   const [livePrecipitation, setLivePrecipitation] = useState(false);
   const [weatherError, setWeatherError] = useState<string | null>(null);
-  const [gpsPosition, setGpsPosition] = useState<[number, number] | null>(null);
-  const [gpsReady, setGpsReady] = useState(false);
-
-  useEffect(() => {
-    if (!navigator.geolocation) {
-      setGpsReady(true);
-      return;
-    }
-    let active = true;
-    navigator.geolocation.getCurrentPosition(async (position) => {
-      const point: [number, number] = [position.coords.longitude, position.coords.latitude];
-      if (!active) return;
-      setGpsPosition(point);
-      try {
-        const response = await fetchDistrictAsset('/data/neighbourhoods.geojson');
-        const collection = await response.json() as FeatureCollection;
-        const containing = collection.features.find((feature) => pointInGeometry(point, feature.geometry));
-        const nearest = containing ?? collection.features.reduce<GeoFeature | null>((best, feature) => {
-          if (!best) return feature;
-          const target = mercator(point);
-          const candidate = mercator(featureCentre(feature));
-          const current = mercator(featureCentre(best));
-          return Math.hypot(candidate[0] - target[0], candidate[1] - target[1])
-            < Math.hypot(current[0] - target[0], current[1] - target[1]) ? feature : best;
-        }, null);
-        if (active && nearest) setNeighbourhoodCode(String(nearest.properties.neighbourhoodCode));
-      } catch {
-        // GPS still centres the nearest block in the currently selected neighbourhood.
-      } finally {
-        if (active) setGpsReady(true);
-      }
-    }, () => {
-      if (active) setGpsReady(true);
-    }, { enableHighAccuracy: true, maximumAge: 60000, timeout: 12000 });
-    return () => { active = false; };
-  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -847,8 +820,6 @@ export function DistrictExplorer({ onBack }: { onBack: () => void }) {
           liveCloudCover={liveCloudCover}
           livePrecipitation={livePrecipitation}
           backgroundColour={mapBackgroundColour}
-          gpsPosition={gpsPosition}
-          gpsReady={gpsReady}
           onSelectBlock={(id) => { setSelectedBlockId(id); setBlockDailyResults(null); setBlockDailyError(null); }}
           onSelectRoad={setSelectedRoadName}
         />
