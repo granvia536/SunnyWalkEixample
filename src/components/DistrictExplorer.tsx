@@ -242,7 +242,7 @@ function DistrictCanvas({
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
-  const rotation = 0;
+  const [rotation, setRotation] = useState(0);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const gesture = useRef<{ distance: number; angle: number; zoom: number; rotation: number; panX: number; panY: number; x: number; y: number } | null>(null);
   const moved = useRef(false);
@@ -441,7 +441,10 @@ function DistrictCanvas({
       const angle = Math.atan2(pts[1].y - pts[0].y, pts[1].x - pts[0].x) * 180 / Math.PI;
       if (Math.abs(distance - start.distance) > 3 || Math.abs(angle - start.angle) > 2) moved.current = true;
       setZoom(Math.max(1, Math.min(8, start.zoom * distance / start.distance)));
-      // Map orientation stays fixed: Diputació horizontal, Entença vertical.
+      let angleDelta = angle - start.angle;
+      if (angleDelta > 180) angleDelta -= 360;
+      if (angleDelta < -180) angleDelta += 360;
+      setRotation(start.rotation + angleDelta);
     } else if (pts.length === 1) {
       const dx = event.clientX - start.x;
       const dy = event.clientY - start.y;
@@ -522,7 +525,7 @@ function DistrictCanvas({
         ref={canvasRef}
         onClick={handleClick}
         role="img"
-        aria-label="Map. Pinch to zoom, twist two fingers to rotate, drag to move; tap a block or street to select it."
+        aria-label="Map. Pinch to zoom, twist two fingers to rotate, use the rotate buttons, drag to move; tap a block or street to select it."
         className="block h-full w-full cursor-crosshair"
       />
       <div className="absolute right-3 top-3 flex flex-col overflow-hidden rounded-xl border border-white/15 bg-[#111923]/95 text-white shadow-xl shadow-black/40 backdrop-blur-md">
@@ -530,14 +533,18 @@ function DistrictCanvas({
         <div className="h-px bg-slate-200" />
         <button type="button" aria-label="Zoom out" onClick={() => changeZoom(1 / 1.5)} className="h-12 w-12 text-2xl text-white active:bg-white/10">−</button>
         <div className="h-px bg-slate-200" />
-        <button type="button" aria-label="Reset map view" onClick={() => { framedData.current = null; setZoom(1); setPan({ x: 0, y: 0 }); }} className="h-11 w-12 text-xs font-semibold text-slate-200 active:bg-white/10">Reset</button>
+        <button type="button" aria-label="Rotate map left" onClick={() => setRotation(value => value - 15)} className="h-11 w-12 text-xl text-white active:bg-white/10">↶</button>
+        <div className="h-px bg-slate-200" />
+        <button type="button" aria-label="Rotate map right" onClick={() => setRotation(value => value + 15)} className="h-11 w-12 text-xl text-white active:bg-white/10">↷</button>
+        <div className="h-px bg-slate-200" />
+        <button type="button" aria-label="Reset map view" onClick={() => { framedData.current = null; setZoom(1); setPan({ x: 0, y: 0 }); setRotation(0); }} className="h-11 w-12 text-xs font-semibold text-slate-200 active:bg-white/10">Reset</button>
       </div>
     </div>
   );
 }
 
 export function DistrictExplorer({ onBack }: { onBack: () => void }) {
-  const [neighbourhoodCode, setNeighbourhoodCode] = useState('10');
+  const [neighbourhoodCode, setNeighbourhoodCode] = useState('09');
   const [data, setData] = useState<DistrictData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
