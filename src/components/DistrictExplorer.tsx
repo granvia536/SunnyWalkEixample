@@ -130,6 +130,15 @@ function polygonCoordinates(geometry: Geometry): number[][][][] {
   return [];
 }
 
+function featureCentre(feature: GeoFeature): [number, number] {
+  const ring = polygonCoordinates(feature.geometry)[0]?.[0] ?? [];
+  if (!ring.length) return [0, 0];
+  return ring.reduce<[number, number]>((sum, point) => [
+    sum[0] + point[0] / ring.length,
+    sum[1] + point[1] / ring.length,
+  ], [0, 0]);
+}
+
 function drawLine(
   context: CanvasRenderingContext2D,
   coordinates: number[][],
@@ -245,6 +254,8 @@ function DistrictCanvas({
   liveCloudCover,
   livePrecipitation,
   backgroundColour,
+  gpsPosition,
+  gpsReady,
   onSelectBlock,
   onSelectRoad,
 }: {
@@ -256,6 +267,8 @@ function DistrictCanvas({
   liveCloudCover: number | null;
   livePrecipitation: boolean;
   backgroundColour: string;
+  gpsPosition: [number, number] | null;
+  gpsReady: boolean;
   onSelectBlock: (id: string | null) => void;
   onSelectRoad: (name: string) => void;
 }) {
@@ -267,6 +280,7 @@ function DistrictCanvas({
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const gesture = useRef<{ distance: number; angle: number; zoom: number; rotation: number; panX: number; panY: number; x: number; y: number } | null>(null);
   const moved = useRef(false);
+  const framedData = useRef<DistrictData | null>(null);
 
   const bounds = useMemo(() => {
     const coordinates = data.boundary.geometry.coordinates as any[];
@@ -326,6 +340,32 @@ function DistrictCanvas({
     observer.observe(parent);
     return () => observer.disconnect();
   }, []);
+
+  useEffect(() => {
+    if (!gpsReady || framedData.current === data || size.width <= 320 || size.height <= 420) return;
+
+    const targetBlock = gpsPosition
+      ? data.blocks.find((block) => pointInGeometry(gpsPosition, block.geometry))
+        ?? data.blocks.reduce<GeoFeature | null>((nearest, block) => {
+          if (!nearest) return block;
+          const candidate = mercator(featureCentre(block));
+          const current = mercator(featureCentre(nearest));
+          const target = mercator(gpsPosition);
+          return Math.hypot(candidate[0] - target[0], candidate[1] - target[1])
+            < Math.hypot(current[0] - target[0], current[1] - target[1]) ? block : nearest;
+        }, null)
+      : null;
+    const targetPoint = targetBlock ? featureCentre(targetBlock) : featureCentre(data.boundary);
+    const [screenX, screenY] = view.project(targetPoint);
+    const openingZoom = 6.5;
+    setZoom(openingZoom);
+    setPan({
+      x: size.width * 0.5 - (screenX - size.width * 0.5) * openingZoom,
+      y: size.height * 0.52 - (screenY - size.height * 0.5) * openingZoom,
+    });
+    if (targetBlock) onSelectBlock(String(targetBlock.id));
+    framedData.current = data;
+  }, [data, gpsPosition, gpsReady, size, view, onSelectBlock]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -563,6 +603,42 @@ export function DistrictExplorer({ onBack }: { onBack: () => void }) {
   const [liveCloudCover, setLiveCloudCover] = useState<number | null>(null);
   const [livePrecipitation, setLivePrecipitation] = useState(false);
   const [weatherError, setWeatherError] = useState<string | null>(null);
+  const [gpsPosition, setGpsPosition] = useState<[number, number] | null>(null);
+  const [gpsReady, setGpsReady] = useState(false);
+
+  useEffect(() => {
+    if (!navigator.geolocation) {
+      setGpsReady(true);
+      return;
+    }
+    let active = true;
+    navigator.geolocation.getCurrentPosition(async (position) => {
+      const point: [number, number] = [position.coords.longitude, position.coords.latitude];
+      if (!active) return;
+      setGpsPosition(point);
+      try {
+        const response = await fetchDistrictAsset('/data/neighbourhoods.geojson');
+        const collection = await response.json() as FeatureCollection;
+        const containing = collection.features.find((feature) => pointInGeometry(point, feature.geometry));
+        const nearest = containing ?? collection.features.reduce<GeoFeature | null>((best, feature) => {
+          if (!best) return feature;
+          const target = mercator(point);
+          const candidate = mercator(featureCentre(feature));
+          const current = mercator(featureCentre(best));
+          return Math.hypot(candidate[0] - target[0], candidate[1] - target[1])
+            < Math.hypot(current[0] - target[0], current[1] - target[1]) ? feature : best;
+        }, null);
+        if (active && nearest) setNeighbourhoodCode(String(nearest.properties.neighbourhoodCode));
+      } catch {
+        // GPS still centres the nearest block in the currently selected neighbourhood.
+      } finally {
+        if (active) setGpsReady(true);
+      }
+    }, () => {
+      if (active) setGpsReady(true);
+    }, { enableHighAccuracy: true, maximumAge: 60000, timeout: 12000 });
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -771,6 +847,8 @@ export function DistrictExplorer({ onBack }: { onBack: () => void }) {
           liveCloudCover={liveCloudCover}
           livePrecipitation={livePrecipitation}
           backgroundColour={mapBackgroundColour}
+          gpsPosition={gpsPosition}
+          gpsReady={gpsReady}
           onSelectBlock={(id) => { setSelectedBlockId(id); setBlockDailyResults(null); setBlockDailyError(null); }}
           onSelectRoad={setSelectedRoadName}
         />
