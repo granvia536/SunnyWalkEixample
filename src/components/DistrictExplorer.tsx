@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
-import { computeSolarPosition, formatMinutesHHMM, getBarcelonaNow } from '../lib/solar';
+import { formatMinutesHHMM, getBarcelonaNow } from '../lib/solar';
 import { calculateSidewalkExposure, calculateBlockDailySidewalkExposure, type SidewalkExposure, type SidewalkDailyExposure } from '../lib/districtSolar';
 
 type Geometry = {
@@ -28,8 +28,8 @@ type DistrictData = {
 };
 
 const NEIGHBOURHOODS = [
-  { code: '08', name: "L'Antiga Esquerra de l'Eixample" },
-  { code: '09', name: 'La Nova Esquerra de l’Eixample' },
+  { code: '08', name: 'Antiga Esquerra' },
+  { code: '09', name: 'Nova Esquerra' },
   { code: '10', name: 'Sant Antoni' },
 ];
 
@@ -220,10 +220,6 @@ function DistrictCanvas({
   selectedBlockId,
   selectedRoadName,
   exposureById,
-  selectedIsLiveTime,
-  liveCloudCover,
-  livePrecipitation,
-  backgroundColour,
   onSelectBlock,
   onSelectRoad,
 }: {
@@ -231,10 +227,6 @@ function DistrictCanvas({
   selectedBlockId: string | null;
   selectedRoadName: string;
   exposureById: Record<string, number>;
-  selectedIsLiveTime: boolean;
-  liveCloudCover: number | null;
-  livePrecipitation: boolean;
-  backgroundColour: string;
   onSelectBlock: (id: string | null) => void;
   onSelectRoad: (name: string) => void;
 }) {
@@ -387,15 +379,12 @@ function DistrictCanvas({
     // Explicit OSM sidewalk ways are coloured after a selected-street sunlight calculation.
     for (const sidewalk of data.sidewalks) {
       const exposure = exposureById[String(sidewalk.id ?? sidewalk.properties.osm_id)];
-      const weatherApplies = selectedIsLiveTime && liveCloudCover !== null;
-      let colour = '#718096'; // Building Shade: blue-grey
-      if (weatherApplies && (livePrecipitation || (liveCloudCover !== null && liveCloudCover >= 80))) {
-        colour = '#DCE3E8'; // Overcast / Rain: Mist
-      } else if (exposure !== undefined && exposure > 0) {
-        colour = exposure >= 48 ? '#D4A017' : '#F4A261'; // Direct Sun / Partial Sun
-        if (weatherApplies && liveCloudCover !== null && liveCloudCover >= 30 && colour === '#D4A017') colour = '#F4A261';
-      }
-      context.strokeStyle = exposure === undefined ? '#c17b52' : colour;
+      // Show geometric building shade independently of cloud cover. Missing exposure
+      // data stays neutral blue-grey rather than being mistaken for direct sunlight.
+      const colour = exposure === undefined || exposure === 0
+        ? '#718096'
+        : exposure >= 48 ? '#D4A017' : '#F4A261';
+      context.strokeStyle = colour;
       context.lineWidth = exposure === undefined ? 1.6 : 3.6;
       for (const line of lineCoordinates(sidewalk.geometry)) {
         drawLine(context, line, view.project);
@@ -411,7 +400,7 @@ function DistrictCanvas({
         drawPolygon(context, polygon, view.project);
       }
     }
-  }, [data, selectedBlockId, selectedRoadName, exposureById, size, view, selectedIsLiveTime, liveCloudCover, livePrecipitation, backgroundColour]);
+  }, [data, selectedBlockId, selectedRoadName, exposureById, size, view]);
 
   const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     event.currentTarget.setPointerCapture(event.pointerId);
@@ -557,35 +546,6 @@ export function DistrictExplorer({ onBack }: { onBack: () => void }) {
   const [analysisError, setAnalysisError] = useState<string | null>(null);
   const [blockDailyResults, setBlockDailyResults] = useState<SidewalkDailyExposure[] | null>(null);
   const [blockDailyError, setBlockDailyError] = useState<string | null>(null);
-  const [liveCloudCover, setLiveCloudCover] = useState<number | null>(null);
-  const [livePrecipitation, setLivePrecipitation] = useState(false);
-  const [weatherError, setWeatherError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    const loadCurrentWeather = async () => {
-      try {
-        const response = await fetch('https://api.open-meteo.com/v1/forecast?latitude=41.3879&longitude=2.1600&current=cloud_cover,precipitation,rain,showers,snowfall&timezone=Europe%2FMadrid');
-        if (!response.ok) throw new Error('Barcelona live weather is unavailable.');
-        const payload = await response.json();
-        const cloud = Number(payload.current?.cloud_cover);
-        const precipitation = Number(payload.current?.precipitation ?? 0)
-          + Number(payload.current?.rain ?? 0)
-          + Number(payload.current?.showers ?? 0)
-          + Number(payload.current?.snowfall ?? 0);
-        if (!cancelled) {
-          setLiveCloudCover(Number.isFinite(cloud) ? cloud : null);
-          setLivePrecipitation(precipitation > 0);
-          setWeatherError(null);
-        }
-      } catch (weatherLoadError) {
-        if (!cancelled) setWeatherError(weatherLoadError instanceof Error ? weatherLoadError.message : 'Barcelona live weather is unavailable.');
-      }
-    };
-    void loadCurrentWeather();
-    const refresh = window.setInterval(loadCurrentWeather, 10 * 60 * 1000);
-    return () => { cancelled = true; window.clearInterval(refresh); };
-  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -663,9 +623,6 @@ export function DistrictExplorer({ onBack }: { onBack: () => void }) {
     }
   }, [data, analysisDate, analysisTime]);
 
-  const nowInBarcelona = getBarcelonaNow();
-  const selectedIsLiveTime = analysisDate === nowInBarcelona.dateStr
-    && Math.abs((Number(analysisTime.slice(0, 2)) * 60 + Number(analysisTime.slice(3, 5))) - nowInBarcelona.minutesOfDay) <= 60;
   const exposureById = useMemo(() => {
     const values: Record<string, number> = {};
     for (const result of exposureResults ?? []) values[result.featureId] = result.sunlitPct;
@@ -754,21 +711,17 @@ export function DistrictExplorer({ onBack }: { onBack: () => void }) {
           selectedBlockId={selectedBlockId}
           selectedRoadName={selectedRoadName}
           exposureById={exposureById}
-          selectedIsLiveTime={selectedIsLiveTime}
-          liveCloudCover={liveCloudCover}
-          livePrecipitation={livePrecipitation}
-          backgroundColour={mapBackgroundColour}
           onSelectBlock={(id) => { setSelectedBlockId(id); setBlockDailyResults(null); setBlockDailyError(null); }}
           onSelectRoad={setSelectedRoadName}
         />
       )}
-      <div className="absolute left-3 right-3 z-30 flex items-center gap-2 sm:left-4 sm:right-4" style={{ top: 'max(12px, env(safe-area-inset-top))' }}>
+      <div className="absolute left-3 right-[4.5rem] z-30 flex items-center gap-2 sm:left-4 sm:right-[4.5rem]" style={{ top: 'max(12px, env(safe-area-inset-top))' }}>
         <button type="button" onClick={onBack} aria-label="Return to widget page" title="Widget" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-[#111923]/90 text-2xl text-white shadow-xl shadow-black/40 backdrop-blur-md">‹</button>
         <select
           value={neighbourhoodCode}
           onChange={(event) => { setNeighbourhoodCode(event.target.value); setSelectedRoadName(''); setSelectedBlockId(null); }}
           aria-label="Select neighbourhood"
-          className="h-11 min-w-0 flex-1 rounded-xl border border-white/15 bg-[#111923]/90 px-3 text-sm font-medium text-white shadow-xl shadow-black/40 backdrop-blur-md"
+          className="h-11 min-w-0 flex-1 truncate rounded-xl border border-white/15 bg-[#111923]/90 px-2 text-xs font-medium text-white shadow-xl shadow-black/40 backdrop-blur-md"
         >
           {NEIGHBOURHOODS.map((item) => <option key={item.code} value={item.code}>{item.name}</option>)}
         </select>
