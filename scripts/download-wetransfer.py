@@ -20,8 +20,12 @@ def download_transfer(url: str, output: str) -> None:
     session.headers.update({"User-Agent": USER_AGENT})
 
     redirect = session.head(url, allow_redirects=True, timeout=60)
+    if redirect.status_code >= 400:
+        redirect.close()
+        redirect = session.get(url, allow_redirects=True, stream=True, timeout=60)
     redirect.raise_for_status()
     final_url = redirect.url
+    redirect.close()
     parts = urlparse(final_url).path.strip("/").split("/")
     if parts and parts[0] == "downloads":
         parts = parts[1:]
