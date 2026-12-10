@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { formatMinutesHHMM, getBarcelonaNow } from '../lib/solar';
-import { calculateSidewalkExposure, type SidewalkExposure } from '../lib/districtSolar';
+import { calculateSidewalkExposure, calculateBlockDailySidewalkExposure, type SidewalkExposure, type SidewalkDailyExposure } from '../lib/districtSolar';
 
 type Geometry = {
   type: string;
@@ -374,6 +374,8 @@ export function DistrictExplorer() {
   const [analysisTime, setAnalysisTime] = useState(formatMinutesHHMM(initialBarcelonaTime.minutesOfDay));
   const [exposureResults, setExposureResults] = useState<SidewalkExposure[] | null>(null);
   const [analysisError, setAnalysisError] = useState<string | null>(null);
+  const [blockDailyResults, setBlockDailyResults] = useState<SidewalkDailyExposure[] | null>(null);
+  const [blockDailyError, setBlockDailyError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -381,6 +383,9 @@ export function DistrictExplorer() {
     setError(null);
     setSelectedBlockId(null);
     setSelectedRoadName('');
+    setExposureResults(null);
+    setBlockDailyResults(null);
+    setBlockDailyError(null);
 
     const load = async () => {
       try {
@@ -450,6 +455,28 @@ export function DistrictExplorer() {
     for (const result of exposureResults ?? []) values[result.featureId] = result.sunlitPct;
     return values;
   }, [exposureResults]);
+
+  const runBlockDailyAnalysis = () => {
+    if (!data || !selectedBlock) return;
+    try {
+      setBlockDailyError(null);
+      setBlockDailyResults(calculateBlockDailySidewalkExposure(data.sidewalks, data.buildings, selectedBlock, analysisDate, 15));
+    } catch (error) {
+      setBlockDailyError(error instanceof Error ? error.message : 'The daily block calculation failed.');
+      setBlockDailyResults(null);
+    }
+  };
+
+  const blockDailySummary = useMemo(() => {
+    const results = blockDailyResults ?? [];
+    const summarise = (side: SidewalkDailyExposure['side']) => {
+      const matching = results.filter(item => item.side === side);
+      const samples = matching.reduce((sum, item) => sum + item.sampleCount, 0);
+      const minutes = samples ? Math.round(matching.reduce((sum, item) => sum + item.sunlitMinutes * item.sampleCount, 0) / samples) : null;
+      return { ways: matching.length, samples, minutes, daylight: matching[0]?.daylightMinutes ?? 0 };
+    };
+    return { left: summarise('left'), right: summarise('right'), unassigned: summarise('unassigned') };
+  }, [blockDailyResults]);
 
   const runSidewalkAnalysis = () => {
     if (!data || !selectedRoad || selectedSidewalks.length === 0) return;
@@ -550,7 +577,7 @@ export function DistrictExplorer() {
                 selectedBlockId={selectedBlockId}
                 selectedRoadName={selectedRoadName}
                 exposureById={exposureById}
-                onSelectBlock={setSelectedBlockId}
+                onSelectBlock={(id) => { setSelectedBlockId(id); setBlockDailyResults(null); setBlockDailyError(null); }}
                 onSelectRoad={setSelectedRoadName}
               />
               <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-xs text-slate-600">
@@ -600,9 +627,28 @@ export function DistrictExplorer() {
                     <Detail label="Block reference" value={String(selectedBlock.properties.block_id)} />
                     <Detail label="Area" value={`${Number(selectedBlock.properties.area_m2).toLocaleString()} m²`} />
                     <Detail label="Boundary method" value="Street-centreline polygonisation" />
+                    <button type="button" onClick={runBlockDailyAnalysis} className="mt-2 w-full rounded-lg bg-slate-900 px-3 py-2.5 text-sm font-medium text-white hover:bg-slate-800">Calculate this block’s daily sunlight</button>
+                    {blockDailyError && <p className="text-xs text-red-700">{blockDailyError}</p>}
+                    {blockDailyResults && (
+                      <div className="mt-3 space-y-3">
+                        <p className="text-xs leading-relaxed text-slate-600">{analysisDate} · 15-minute time steps · average direct-sun minutes per mapped sidewalk sample point.</p>
+                        <div className="grid grid-cols-2 gap-2">
+                          <ExposureDuration label="Left of OSM road" minutes={blockDailySummary.left.minutes} daylight={blockDailySummary.left.daylight} ways={blockDailySummary.left.ways} />
+                          <ExposureDuration label="Right of OSM road" minutes={blockDailySummary.right.minutes} daylight={blockDailySummary.right.daylight} ways={blockDailySummary.right.ways} />
+                        </div>
+                        {blockDailySummary.unassigned.ways > 0 && <ExposureDuration label="Side unassigned" minutes={blockDailySummary.unassigned.minutes} daylight={blockDailySummary.unassigned.daylight} ways={blockDailySummary.unassigned.ways} />}
+                        <div className="space-y-2">
+                          {blockDailyResults.map(item => {
+                            const road = data.roads.find(feature => String(feature.properties.osm_id) === item.roadOsmId);
+                            return <div key={item.featureId} className="border-t border-slate-100 pt-2 text-xs"><div className="font-medium text-slate-800">{road ? getRoadLabel(road) : 'Road not identified'} · {item.side}</div><div className="mt-0.5 text-slate-600">{item.sunlitMinutes} min direct sun of {item.daylightMinutes} daylight min · {item.sampleCount} points · {item.sunlitPct}%</div></div>;
+                          })}
+                        </div>
+                        {blockDailyResults.length === 0 && <p className="text-xs text-amber-800">No mapped sidewalk sample points fall inside this derived block.</p>}
+                      </div>
+                    )}
                   </div>
                 ) : (
-                  <p className="mt-2 text-sm text-slate-600">Tap a block polygon on the map to inspect its reference and area.</p>
+                  <p className="mt-2 text-sm text-slate-600">Tap a block polygon on the map to inspect it and calculate its daily pavement sunlight.</p>
                 )}
                 <div className="mt-3 text-xs text-slate-500">
                   {data.blocks.length} derived block polygons in {currentNeighbourhood?.name}.
@@ -623,6 +669,7 @@ export function DistrictExplorer() {
                       onChange={(event) => {
                         setAnalysisDate(event.target.value);
                         setExposureResults(null);
+                        setBlockDailyResults(null);
                       }}
                       className="mt-1 w-full rounded-md border border-slate-300 px-2 py-2 text-sm text-slate-900"
                     />
@@ -685,12 +732,17 @@ export function DistrictExplorer() {
           </div>
 
           <div className="rounded-xl border border-slate-200 bg-white p-4 text-xs leading-relaxed text-slate-600">
-            <strong className="text-slate-800">Data notes:</strong> building footprints are source 3D mesh components, not guaranteed one per cadastral building. Sunlight uses a simplified horizontal-ground ray test, 5 m-spaced sidewalk samples, source mesh heights and a 2.5 m ray step. It does not model terrain elevation, vegetation, balconies, overhangs or diffuse sky light. Percentages describe sampled points, not pavement area or daily duration. Street lines and explicit sidewalks are © OpenStreetMap contributors (ODbL 1.0). Block cells are derived from road-centreline polygonisation and are not surveyed municipal façade/block polygons. The municipal 1:1000 vector dataset could not be retrieved by the build server.
+            <strong className="text-slate-800">Data notes:</strong> building footprints are source 3D mesh components, not guaranteed one per cadastral building. Sunlight uses a simplified horizontal-ground ray test, 5 m-spaced sidewalk samples, source mesh heights and a 2.5 m ray step. It does not model terrain elevation, vegetation, balconies, overhangs or diffuse sky light. Point-in-time percentages describe sampled points, not pavement area. Daily durations are 15-minute midpoint estimates averaged across 5 m sidewalk samples within the selected derived block; they are not area-weighted. Street lines and explicit sidewalks are © OpenStreetMap contributors (ODbL 1.0). Block cells are derived from road-centreline polygonisation and are not surveyed municipal façade/block polygons. The municipal 1:1000 vector dataset could not be retrieved by the build server.
           </div>
         </>
       )}
     </section>
   );
+}
+
+
+function ExposureDuration({ label, minutes, daylight, ways }: { label: string; minutes: number | null; daylight: number; ways: number }) {
+  return <div className="rounded-lg bg-slate-50 p-2.5"><div className="text-xs text-slate-500">{label}</div><div className="mt-1 font-mono text-lg font-semibold tabular-nums text-slate-900">{minutes === null ? '—' : minutes + ' min'}</div><div className="text-xs text-slate-500">{ways} mapped ways · {daylight} daylight min</div></div>;
 }
 
 function ExposureStat({ label, value, ways }: { label: string; value: number | null; ways: number }) {

@@ -233,3 +233,40 @@ export function calculateSidewalkExposure(
     };
   });
 }
+
+
+export interface SidewalkDailyExposure { featureId: string; roadOsmId: string; side: 'left' | 'right' | 'unassigned'; name: string; sampleCount: number; sunlitMinutes: number; daylightMinutes: number; sunlitPct: number; }
+export interface BlockFeature { type: 'Feature'; id?: string | number; properties: Record<string, any>; geometry: { type: string; coordinates: any }; }
+
+/** Average direct-sun minutes for each mapped sidewalk within a derived block. */
+export function calculateBlockDailySidewalkExposure(sidewalks: SidewalkFeature[], buildings: BuildingFeature[], block: BlockFeature, dateStr: string, intervalMinutes = 15): SidewalkDailyExposure[] {
+  const blockPolygons = polygonParts(block.geometry).map(polygon => polygon.map(ring => ring.map(toLocalMetres)));
+  if (!blockPolygons.length) return [];
+  const { indexed, grid } = buildBuildingIndex(buildings);
+  const entries = sidewalks.map(sidewalk => {
+    const samples = lineParts(sidewalk.geometry).flatMap(sampleLine).filter(point => blockPolygons.some(polygon => pointInPolygon(point, polygon)));
+    return { sidewalk, samples, lit: new Array<number>(samples.length).fill(0) };
+  }).filter(entry => entry.samples.length > 0);
+  if (!entries.length) return [];
+  let daylightIntervals = 0;
+  for (let minute = 300 + intervalMinutes / 2; minute < 1320; minute += intervalMinutes) {
+    const solar = computeSolarPosition(dateStr, minute);
+    if (solar.altitudeDeg <= 0.5) continue;
+    daylightIntervals++;
+    for (const entry of entries) for (let i = 0; i < entry.samples.length; i++) {
+      if (isSampleSunlit(entry.samples[i], solar.altitudeDeg, solar.azimuthDeg, indexed, grid)) entry.lit[i]++;
+    }
+  }
+  const daylightMinutes = daylightIntervals * intervalMinutes;
+  return entries.map(({ sidewalk, samples, lit }) => {
+    const count = lit.reduce((sum, value) => sum + value, 0);
+    const sunlitMinutes = samples.length ? Math.round(count / samples.length * intervalMinutes) : 0;
+    return {
+      featureId: String(sidewalk.id ?? sidewalk.properties.osm_id ?? ''),
+      roadOsmId: String(sidewalk.properties.road_osm_id ?? ''),
+      side: sidewalk.properties.side_relative_to_road_way === 'left' || sidewalk.properties.side_relative_to_road_way === 'right' ? sidewalk.properties.side_relative_to_road_way : 'unassigned',
+      name: String(sidewalk.properties.name ?? 'Mapped sidewalk'), sampleCount: samples.length,
+      sunlitMinutes, daylightMinutes, sunlitPct: daylightMinutes ? Math.round(sunlitMinutes / daylightMinutes * 100) : 0,
+    };
+  });
+}
