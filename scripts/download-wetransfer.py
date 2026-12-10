@@ -39,19 +39,30 @@ def download_transfer(url: str, output: str) -> None:
             "WeTransfer short link did not resolve to a recognised download URL."
         )
 
+    transfer_page = session.get(final_url, timeout=60)
+    transfer_page.raise_for_status()
     home = session.get("https://wetransfer.com/", timeout=60)
     home.raise_for_status()
-    token_match = re.search(
-        r'name="csrf-token"\s+content="([^"]+)"', home.text
+    token_match = (
+        re.search(r'name="csrf-token"\\s+content="([^"]+)"', home.text)
+        or re.search(r'content="([^"]+)"\\s+name="csrf-token"', home.text)
+        or re.search(r'"csrfToken"\\s*:\\s*"([^"]+)"', home.text)
     )
-    if not token_match:
-        raise RuntimeError("WeTransfer did not provide the expected CSRF token.")
-
     session.headers.update({
-        "x-csrf-token": token_match.group(1),
         "x-requested-with": "XMLHttpRequest",
-        "Referer": "https://wetransfer.com/",
+        "Origin": "https://wetransfer.com",
+        "Referer": final_url,
     })
+    if token_match:
+        session.headers["x-csrf-token"] = token_match.group(1)
+    else:
+        print(
+            "No CSRF meta token found; attempting the public download API without it. "
+            f"Homepage status={home.status_code}, content-type={home.headers.get('content-type')}, "
+            f"length={len(home.text)}",
+            flush=True,
+        )
+
     payload = {
         "intent": "entire_transfer",
         "security_hash": security_hash,
