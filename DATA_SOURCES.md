@@ -37,7 +37,7 @@ The first calculation stage is implemented in `src/lib/districtSolar.ts` and is 
 
 - Solar position: uses the NOAA/Meeus calculation in `src/lib/solar.ts`, at the app's Barcelona reference coordinates and the selected Europe/Madrid local date and time.
 - Sample locations: each explicitly mapped OSM sidewalk LineString is sampled at approximately 5 m intervals along its length. This is a line-sample percentage, not a pavement-area percentage.
-- Shadow test: for each sample, a horizontal ray is cast towards the sun. The ray is checked at 2.5 m intervals, up to 240 m, against the indexed reconstructed building footprints. A building blocks the sample when its source mesh height is above the ray at that point.
+- Shadow test: for each sample, a horizontal ray is cast towards the sun. The ray is checked at 2.5 m intervals, up to 600 m, against the indexed reconstructed building footprints. A building blocks the sample when its source mesh height is above the ray at that point.
 - Output: results are shown separately for sidewalk ways classified left and right of the OSM road-way direction, with unassigned ways reported separately. The selected sidewalk lines are coloured by the calculated point-sample percentage.
 - Height source: municipal mesh component height (`Z_MAX_VOL - Z_MIN_VOL`), not a guessed standard storey height.
 - Weather: these values represent geometric direct-beam visibility only. Cloud cover, diffuse sky light and weather transmission are not applied.
