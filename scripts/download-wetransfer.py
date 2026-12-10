@@ -44,9 +44,9 @@ def download_transfer(url: str, output: str) -> None:
     home = session.get("https://wetransfer.com/", timeout=60)
     home.raise_for_status()
     token_match = (
-        re.search(r'name="csrf-token"\\s+content="([^"]+)"', home.text)
-        or re.search(r'content="([^"]+)"\\s+name="csrf-token"', home.text)
-        or re.search(r'"csrfToken"\\s*:\\s*"([^"]+)"', home.text)
+        re.search(r'name="csrf-token"\s+content="([^"]+)"', home.text)
+        or re.search(r'content="([^"]+)"\s+name="csrf-token"', home.text)
+        or re.search(r'"csrfToken"\s*:\s*"([^"]+)"', home.text)
     )
     session.headers.update({
         "x-requested-with": "XMLHttpRequest",
