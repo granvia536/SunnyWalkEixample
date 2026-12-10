@@ -140,7 +140,7 @@ function featureCentre(feature: GeoFeature): [number, number] {
 }
 
 function findEntencaDiputacioIntersection(roads: GeoFeature[]): [number, number] | null {
-  const normalise = (value: string) => value.normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLocaleLowerCase();
+  const normalise = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase();
   const entenca = roads.filter((road) => normalise(getRoadLabel(road)).includes('entenca'));
   const diputacio = roads.filter((road) => normalise(getRoadLabel(road)).includes('diputacio'));
   for (const aRoad of entenca) for (const bRoad of diputacio) {
@@ -305,7 +305,7 @@ function DistrictCanvas({
   useEffect(() => {
     if (framedData.current === data || size.width <= 320 || size.height <= 420) return;
     const intersection = findEntencaDiputacioIntersection(data.roads);
-    const entencaRoad = data.roads.find((road) => getRoadLabel(road).normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLocaleLowerCase().includes('entenca'));
+    const entencaRoad = data.roads.find((road) => getRoadLabel(road).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase().includes('entenca'));
     const targetPoint = intersection ?? (entencaRoad ? lineCoordinates(entencaRoad.geometry)[0]?.[0] : null) ?? featureCentre(data.boundary);
     const targetBlock = data.blocks.find((block) => pointInGeometry(targetPoint, block.geometry))
       ?? data.blocks.reduce<GeoFeature | null>((nearest, block) => {
