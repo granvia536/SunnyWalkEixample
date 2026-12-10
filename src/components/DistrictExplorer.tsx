@@ -202,8 +202,9 @@ function DistrictCanvas({
   const [size, setSize] = useState({ width: 900, height: 600 });
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [rotation, setRotation] = useState(0);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
-  const gesture = useRef<{ distance: number; zoom: number; panX: number; panY: number; x: number; y: number } | null>(null);
+  const gesture = useRef<{ distance: number; angle: number; zoom: number; rotation: number; panX: number; panY: number; x: number; y: number } | null>(null);
   const moved = useRef(false);
 
   const bounds = useMemo(() => {
@@ -234,13 +235,16 @@ function DistrictCanvas({
       const [x, y] = mercator(point);
       const baseX = offsetX + (x - bounds.minX) * scale;
       const baseY = offsetY + (bounds.maxY - y) * scale;
+      const scaledX = (baseX - size.width / 2) * zoom;
+      const scaledY = (baseY - size.height / 2) * zoom;
+      const angle = rotation * Math.PI / 180;
       return [
-        size.width / 2 + (baseX - size.width / 2) * zoom + pan.x,
-        size.height / 2 + (baseY - size.height / 2) * zoom + pan.y,
+        size.width / 2 + scaledX * Math.cos(angle) - scaledY * Math.sin(angle) + pan.x,
+        size.height / 2 + scaledX * Math.sin(angle) + scaledY * Math.cos(angle) + pan.y,
       ];
     };
     return { scale, offsetX, offsetY, project };
-  }, [bounds, size, zoom, pan]);
+  }, [bounds, size, zoom, pan, rotation]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -314,8 +318,8 @@ function DistrictCanvas({
       const exposure = exposureById[String(sidewalk.id ?? sidewalk.properties.osm_id)];
       context.strokeStyle = exposure === undefined
         ? '#c17b52'
-        : exposure >= 50 ? '#16803d' : exposure > 0 ? '#d97706' : '#64748b';
-      context.lineWidth = exposure === undefined ? 1.6 : 2.8;
+        : exposure >= 100 ? '#16803d' : exposure > 0 ? '#d97706' : '#64748b';
+      context.lineWidth = exposure === undefined ? 1.6 : 3.2;
       for (const line of lineCoordinates(sidewalk.geometry)) {
         drawLine(context, line, view.project);
       }
@@ -339,11 +343,12 @@ function DistrictCanvas({
     if (pts.length === 2) {
       gesture.current = {
         distance: Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y),
-        zoom, panX: pan.x, panY: pan.y,
+        angle: Math.atan2(pts[1].y - pts[0].y, pts[1].x - pts[0].x) * 180 / Math.PI,
+        zoom, rotation, panX: pan.x, panY: pan.y,
         x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2,
       };
     } else {
-      gesture.current = { distance: 0, zoom, panX: pan.x, panY: pan.y, x: event.clientX, y: event.clientY };
+      gesture.current = { distance: 0, angle: 0, zoom, rotation, panX: pan.x, panY: pan.y, x: event.clientX, y: event.clientY };
     }
     moved.current = false;
   };
@@ -356,8 +361,13 @@ function DistrictCanvas({
     if (!start) return;
     if (pts.length >= 2 && start.distance > 0) {
       const distance = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
-      if (Math.abs(distance - start.distance) > 3) moved.current = true;
+      const angle = Math.atan2(pts[1].y - pts[0].y, pts[1].x - pts[0].x) * 180 / Math.PI;
+      if (Math.abs(distance - start.distance) > 3 || Math.abs(angle - start.angle) > 2) moved.current = true;
       setZoom(Math.max(1, Math.min(8, start.zoom * distance / start.distance)));
+      let angleDelta = angle - start.angle;
+      if (angleDelta > 180) angleDelta -= 360;
+      if (angleDelta < -180) angleDelta += 360;
+      setRotation(start.rotation + angleDelta);
     } else if (pts.length === 1) {
       const dx = event.clientX - start.x;
       const dy = event.clientY - start.y;
@@ -371,7 +381,7 @@ function DistrictCanvas({
     if (pointers.current.size === 0) gesture.current = null;
     else {
       const remaining = [...pointers.current.values()][0];
-      gesture.current = { distance: 0, zoom, panX: pan.x, panY: pan.y, x: remaining.x, y: remaining.y };
+      gesture.current = { distance: 0, angle: 0, zoom, rotation, panX: pan.x, panY: pan.y, x: remaining.x, y: remaining.y };
     }
   };
 
@@ -382,8 +392,13 @@ function DistrictCanvas({
     const rect = event.currentTarget.getBoundingClientRect();
     const screenX = event.clientX - rect.left;
     const screenY = event.clientY - rect.top;
-    const baseX = (screenX - size.width / 2 - pan.x) / zoom + size.width / 2;
-    const baseY = (screenY - size.height / 2 - pan.y) / zoom + size.height / 2;
+    const rotatedX = screenX - size.width / 2 - pan.x;
+    const rotatedY = screenY - size.height / 2 - pan.y;
+    const angle = -rotation * Math.PI / 180;
+    const unrotatedX = rotatedX * Math.cos(angle) - rotatedY * Math.sin(angle);
+    const unrotatedY = rotatedX * Math.sin(angle) + rotatedY * Math.cos(angle);
+    const baseX = unrotatedX / zoom + size.width / 2;
+    const baseY = unrotatedY / zoom + size.height / 2;
     const mercatorX = bounds.minX + (baseX - view.offsetX) / view.scale;
     const mercatorY = bounds.maxY - (baseY - view.offsetY) / view.scale;
     const geographicPoint = inverseMercator(mercatorX, mercatorY);
@@ -433,7 +448,7 @@ function DistrictCanvas({
         ref={canvasRef}
         onClick={handleClick}
         role="img"
-        aria-label="Zoomable map. Pinch with two fingers or drag to move; tap a block or street to select it."
+        aria-label="Map. Pinch to zoom, twist two fingers to rotate, drag to move; tap a block or street to select it."
         className="block h-full w-full cursor-crosshair"
       />
       <div className="absolute right-3 top-3 flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white/95 shadow-md">
@@ -441,10 +456,14 @@ function DistrictCanvas({
         <div className="h-px bg-slate-200" />
         <button type="button" aria-label="Zoom out" onClick={() => changeZoom(1 / 1.5)} className="h-12 w-12 text-2xl text-slate-800 active:bg-slate-100">−</button>
         <div className="h-px bg-slate-200" />
-        <button type="button" aria-label="Reset map view" onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }); }} className="h-11 w-12 text-xs font-semibold text-slate-700">Reset</button>
+        <button type="button" aria-label="Rotate map left" onClick={() => setRotation(value => value - 15)} className="h-11 w-12 text-lg text-slate-700">↶</button>
+        <div className="h-px bg-slate-200" />
+        <button type="button" aria-label="Rotate map right" onClick={() => setRotation(value => value + 15)} className="h-11 w-12 text-lg text-slate-700">↷</button>
+        <div className="h-px bg-slate-200" />
+        <button type="button" aria-label="Reset map view" onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }); setRotation(0); }} className="h-11 w-12 text-xs font-semibold text-slate-700">Reset</button>
       </div>
       <div className="absolute bottom-3 left-3 rounded-lg bg-white/95 px-3 py-2 text-xs font-semibold text-slate-700 shadow">
-        {zoom.toFixed(1)}× · pinch to zoom · drag to move
+        {zoom.toFixed(1)}× · {Math.round(((rotation % 360) + 360) % 360)}° · pinch / twist to zoom & rotate
       </div>
     </div>
   );
@@ -537,6 +556,20 @@ export function DistrictExplorer() {
     ) ?? [];
   }, [data, selectedRoad, selectedRoads]);
   const selectedBlock = data?.blocks.find((block) => String(block.id) === selectedBlockId) ?? null;
+  useEffect(() => {
+    if (!data) return;
+    const [hours, minutes] = analysisTime.split(':').map(Number);
+    if (!Number.isFinite(hours) || !Number.isFinite(minutes)) return;
+    try {
+      setAnalysisError(null);
+      const results = calculateSidewalkExposure(data.sidewalks, data.buildings, analysisDate, hours * 60 + minutes);
+      setExposureResults(results);
+    } catch (calculationError) {
+      setAnalysisError(calculationError instanceof Error ? calculationError.message : 'The sunlight map could not be calculated.');
+      setExposureResults(null);
+    }
+  }, [data, analysisDate, analysisTime]);
+
   const exposureById = useMemo(() => {
     const values: Record<string, number> = {};
     for (const result of exposureResults ?? []) values[result.featureId] = result.sunlitPct;
@@ -571,7 +604,7 @@ export function DistrictExplorer() {
       setAnalysisError(null);
       const [hours, minutes] = analysisTime.split(':').map(Number);
       const calculated = calculateSidewalkExposure(
-        selectedSidewalks,
+        data.sidewalks,
         data.buildings,
         analysisDate,
         hours * 60 + minutes,
@@ -663,10 +696,10 @@ export function DistrictExplorer() {
                 onSelectRoad={setSelectedRoadName}
               />
               <div className="mt-3 flex flex-wrap gap-3 text-[11px] font-medium text-slate-600">
+                <Legend colour="#16803d" label="In sun" />
+                <Legend colour="#d97706" label="Part sun / part shade" />
+                <Legend colour="#64748b" label="In shade" />
                 <Legend colour="#9b8268" label="Buildings" />
-                <Legend colour="#66717a" label="Streets" />
-                <Legend colour="#c17b52" label="Mapped pavements" />
-                <Legend colour="#d7d0c5" label="Blocks" />
               </div>
               <p className="mt-2 text-xs text-slate-500">Tap a block or street. Use + / − or pinch to zoom, then drag to move around.</p>
             </div>
@@ -795,7 +828,7 @@ export function DistrictExplorer() {
                       <ExposureStat label="Side not assigned" value={exposureSummary.unassigned.pct} ways={exposureSummary.unassigned.ways} />
                     )}
                     <div className="space-y-1">
-                      {exposureResults.map((item) => (
+                      {exposureResults.filter((item) => selectedSidewalks.some((sidewalk) => String(sidewalk.id ?? sidewalk.properties.osm_id) === item.featureId)).map((item) => (
                         <div key={item.featureId} className="flex items-center justify-between gap-2 border-t border-slate-100 pt-2 text-xs">
                           <span className="text-slate-600">{item.side === 'left' ? 'Left' : item.side === 'right' ? 'Right' : 'Unassigned'} · {item.name}</span>
                           <strong className="tabular-nums text-slate-900">{item.totalSamples ? `${item.sunlitPct}%` : 'No samples'}</strong>
