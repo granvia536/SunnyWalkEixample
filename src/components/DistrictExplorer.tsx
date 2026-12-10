@@ -48,11 +48,26 @@ function inverseMercator(x: number, y: number): [number, number] {
   return [longitude, latitude];
 }
 
+async function fetchDistrictAsset(path: string): Promise<Response> {
+  // First try the deployed site's own public folder.
+  const localResponse = await fetch(path);
+  if (localResponse.ok) return localResponse;
+
+  // Some preview/deployment hosts publish the app but omit Vite's public/data files.
+  // The same versioned source files are committed in this repository, so use GitHub
+  // raw content as a fallback rather than leaving the district map blank.
+  const relativePath = path.replace(/^\\/+/, '');
+  const fallbackUrl = `https://raw.githubusercontent.com/granvia536/SunnyWalkEixample/main/public/${relativePath}`;
+  const fallbackResponse = await fetch(fallbackUrl);
+  if (fallbackResponse.ok) return fallbackResponse;
+
+  throw new Error(
+    `Could not load ${path} (site HTTP ${localResponse.status}; data fallback HTTP ${fallbackResponse.status}).`
+  );
+}
+
 async function loadGzipCollection(path: string): Promise<FeatureCollection> {
-  const response = await fetch(path);
-  if (!response.ok) {
-    throw new Error(`Could not load ${path} (HTTP ${response.status}).`);
-  }
+  const response = await fetchDistrictAsset(path);
   const compressed = await response.arrayBuffer();
   let text: string;
   try {
@@ -390,10 +405,9 @@ export function DistrictExplorer() {
     const load = async () => {
       try {
         const [boundaryResponse, buildings, roads, sidewalks, blocks] = await Promise.all([
-          fetch('/data/neighbourhoods.geojson').then(async (response) => {
-            if (!response.ok) throw new Error('Could not load neighbourhood boundaries.');
-            return response.json() as Promise<FeatureCollection>;
-          }),
+          fetchDistrictAsset('/data/neighbourhoods.geojson').then(async (response) =>
+            response.json() as Promise<FeatureCollection>
+          ),
           loadGzipCollection(`/data/buildings/buildings_${neighbourhoodCode}.geojson.gz`),
           loadGzipCollection(`/data/osm/roads_${neighbourhoodCode}.geojson.gz`),
           loadGzipCollection(`/data/osm/sidewalks_${neighbourhoodCode}.geojson.gz`),
