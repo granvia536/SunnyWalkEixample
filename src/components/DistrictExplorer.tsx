@@ -365,7 +365,7 @@ function DistrictCanvas({
       const firstPolygon = polygonCoordinates(building.geometry)[0];
       const ring = firstPolygon?.[0] ?? [];
       const centre = ring.length
-        ? ring.reduce((sum, point) => [sum[0] + point[0] / ring.length, sum[1] + point[1] / ring.length], [0, 0] as [number, number])
+        ? ring.reduce<[number, number]>((sum, point) => [sum[0] + point[0] / ring.length, sum[1] + point[1] / ring.length], [0, 0])
         : [0, 0] as [number, number];
       return { building, depth: view.project(centre)[1] };
     }).sort((a, b) => a.depth - b.depth);
