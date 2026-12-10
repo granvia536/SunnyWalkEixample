@@ -195,59 +195,6 @@ function drawPolygon(
   context.stroke();
 }
 
-function drawBuilding3D(
-  context: CanvasRenderingContext2D,
-  rings: number[][][],
-  project: (point: [number, number]) => [number, number],
-  projectHeight: (point: [number, number], height: number) => [number, number],
-  heightMetres: number,
-) {
-  const footprint = rings[0];
-  if (!footprint || footprint.length < 3) return;
-  const height = Math.max(2, Math.min(120, Number.isFinite(heightMetres) ? heightMetres : 0));
-  const roof = (point: number[]) => projectHeight([point[0], point[1]], height);
-  const base = (point: number[]) => project([point[0], point[1]]);
-
-  // Extruded outer walls. Each wall is a separate shaded face.
-  for (let index = 0; index < footprint.length - 1; index += 1) {
-    const a = footprint[index];
-    const b = footprint[index + 1];
-    const p0 = base(a);
-    const p1 = base(b);
-    const p2 = roof(b);
-    const p3 = roof(a);
-    context.beginPath();
-    context.moveTo(p0[0], p0[1]);
-    context.lineTo(p1[0], p1[1]);
-    context.lineTo(p2[0], p2[1]);
-    context.lineTo(p3[0], p3[1]);
-    context.closePath();
-    const edgeAngle = Math.atan2(p1[1] - p0[1], p1[0] - p0[0]);
-    const shade = 0.62 + 0.24 * Math.abs(Math.sin(edgeAngle));
-    context.fillStyle = `rgba(18, 29, 43, ${shade})`;
-    context.fill();
-    context.strokeStyle = 'rgba(170,195,220,0.22)';
-    context.lineWidth = 0.45;
-    context.stroke();
-  }
-
-  // Elevated roof plate, including any inner rings.
-  context.beginPath();
-  for (const ring of rings) {
-    ring.forEach((coordinate, index) => {
-      const [x, y] = roof(coordinate);
-      if (index === 0) context.moveTo(x, y);
-      else context.lineTo(x, y);
-    });
-    context.closePath();
-  }
-  context.fillStyle = height > 35 ? '#26384B' : '#1D2B3B';
-  context.fill('evenodd');
-  context.strokeStyle = 'rgba(205,220,238,0.42)';
-  context.lineWidth = 0.55;
-  context.stroke();
-}
-
 function distanceToSegment(
   point: [number, number],
   start: [number, number],
@@ -338,12 +285,7 @@ function DistrictCanvas({
         size.height / 2 + scaledX * Math.sin(angle) + scaledY * Math.cos(angle) + pan.y,
       ];
     };
-    const heightScale = scale * zoom * 0.58;
-    const projectHeight = (point: [number, number], metres: number): [number, number] => {
-      const [x, y] = project(point);
-      return [x, y - Math.max(0, metres) * heightScale];
-    };
-    return { scale, offsetX, offsetY, project, projectHeight };
+    return { scale, offsetX, offsetY, project };
   }, [bounds, size, zoom, pan, rotation]);
 
   useEffect(() => {
@@ -374,13 +316,13 @@ function DistrictCanvas({
           < Math.hypot(current[0] - target[0], current[1] - target[1]) ? block : nearest;
       }, null);
     const [screenX, screenY] = view.project(targetPoint);
-    const openingZoom = 10.5;
+    const openingZoom = 6.5;
     setZoom(openingZoom);
     setPan({
       x: size.width * 0.5 - (screenX - size.width * 0.5) * openingZoom,
       y: size.height * 0.5 - (screenY - size.height * 0.5) * openingZoom,
     });
-    setSelectedRoadName('Carrer d’Entença');
+    setSelectedRoadName(entencaRoad ? getRoadLabel(entencaRoad) : '');
     if (targetBlock) onSelectBlock(String(targetBlock.id));
     framedData.current = data;
   }, [data, size, view, onSelectBlock]);
@@ -497,9 +439,6 @@ function DistrictCanvas({
       const angle = Math.atan2(pts[1].y - pts[0].y, pts[1].x - pts[0].x) * 180 / Math.PI;
       if (Math.abs(distance - start.distance) > 3 || Math.abs(angle - start.angle) > 2) moved.current = true;
       setZoom(Math.max(1, Math.min(8, start.zoom * distance / start.distance)));
-      let angleDelta = angle - start.angle;
-      if (angleDelta > 180) angleDelta -= 360;
-      if (angleDelta < -180) angleDelta += 360;
       // Map orientation stays fixed: Diputació horizontal, Entença vertical.
     } else if (pts.length === 1) {
       const dx = event.clientX - start.x;
