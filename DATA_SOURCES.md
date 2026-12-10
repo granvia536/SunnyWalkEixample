@@ -44,7 +44,9 @@ The first calculation stage is implemented in `src/lib/districtSolar.ts` and is 
 
 Known approximations: the ray test assumes a level ground plane and compares the ray height with each component's height above its own base. It does not model terrain elevation differences between the sidewalk and building, vegetation, balconies, roof overhangs, glass reflection, or diffuse skylight. The finite ray step can miss very narrow obstructions. Mesh components may overlap or represent parts of a larger building. OSM side labels are relative to the direction of each road way, not compass directions. No sidewalk width is assumed, and absent pavement geometry produces no result.
 
-This is the first implementation stage only. Per-block summaries, time-of-day timelines, daily duration totals, pavement-area weighting and validation against the municipal topographic pavement polygons remain future work.
+A first-pass per-block daily-duration calculation is implemented in `calculateBlockDailySidewalkExposure` in `src/lib/districtSolar.ts`. It selects 5 m-spaced sidewalk samples that fall inside the selected derived block polygon, builds the building index once, and tests direct-beam visibility at 15-minute midpoint intervals from 05:00 to 22:00 local time. Each sidewalk result reports average sunlit minutes per sampled point, daylight minutes, and the sampled-point percentage. Left/right grouping remains relative to each OSM road way's direction. The block summary weights each sidewalk result by its number of included sample points.
+
+This remains a first-pass estimate, not a full daily physical simulation. Fifteen-minute sampling can miss brief sun/shade transitions; the block polygons are derived from OSM road centre-lines; only sidewalk samples geometrically inside the selected derived block are included; no pavement width or area is inferred; and no area-weighting is performed. Results can be absent where OSM sidewalk geometry is missing or lies outside the derived block polygon. Validation against municipal surveyed pavement and façade polygons remains future work.
 
 ## Attribution and licences
 
