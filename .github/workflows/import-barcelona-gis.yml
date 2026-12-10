@@ -65,6 +65,12 @@ jobs:
                   return False
               visited.add(path)
               with zipfile.ZipFile(path) as archive:
+                  names = archive.namelist()
+                  # An SLPK is itself a ZIP container; detect its I3S root metadata.
+                  if "3dSceneLayer.json.gz" in names and "nodes/root/3dNodeIndexDocument.json.gz" in names:
+                      shutil.copyfile(path, output)
+                      return True
+
                   infos = [item for item in archive.infolist() if not item.is_dir()]
                   print("Archive entries:", [(item.filename, item.file_size) for item in infos[:30]])
 
@@ -87,11 +93,7 @@ jobs:
 
                   for item in infos:
                       name = Path(item.filename).name.lower()
-                      if name.endswith(".slpk"):
-                          with archive.open(item) as src, output.open("wb") as dst:
-                              shutil.copyfileobj(src, dst, length=4 * 1024 * 1024)
-                          return True
-                      if name.endswith(".zip"):
+                      if name.endswith(".slpk") or name.endswith(".zip"):
                           nested = Path(tempfile.gettempdir()) / ("nested-" + str(depth) + "-" + str(len(visited)) + ".zip")
                           with archive.open(item) as src, nested.open("wb") as dst:
                               shutil.copyfileobj(src, dst, length=4 * 1024 * 1024)
@@ -100,12 +102,14 @@ jobs:
               return False
 
           if not zipfile.is_zipfile(source):
-              raise SystemExit("WeTransfer response is not a ZIP archive.")
+              raise SystemExit("WeTransfer response is not a ZIP-compatible SLPK archive.")
           if not search_zip(source):
-              raise SystemExit("No .slpk file was found after checking nested ZIPs and numbered volumes.")
-          if output.stat().st_size < 100_000_000:
-              raise SystemExit("Extracted SLPK is unexpectedly small.")
-          print(f"Extracted SLPK: {output.stat().st_size:,} bytes")
+              raise SystemExit("No I3S SLPK was found after checking the transfer and nested archives.")
+          with zipfile.ZipFile(output) as slpk:
+              required = {"3dSceneLayer.json.gz", "nodes/root/3dNodeIndexDocument.json.gz"}
+              if not required.issubset(set(slpk.namelist())):
+                  raise SystemExit("Extracted file is not a valid I3S Scene Layer Package.")
+          print(f"Verified SLPK: {output.stat().st_size:,} bytes")
           PY
 
       - name: Extract neighbourhood building geometry and heights
