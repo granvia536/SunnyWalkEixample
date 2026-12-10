@@ -121,6 +121,9 @@ jobs:
         run: |
           curl --fail --location --show-error \
             --retry 4 --retry-all-errors --connect-timeout 30 \
+            --user-agent "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36" \
+            --referer "https://opendata-ajuntament.barcelona.cat/data/en/dataset/mapa-base-topografic" \
+            --cookie-jar /tmp/barcelona-cookies.txt \
             "https://opendata-ajuntament.barcelona.cat/data/dataset/6db9ee2c-42fe-44c0-90bf-177146bf6c4d/resource/61910699-5fe9-48e6-981f-fcf3266e3472/download" \
             --output /tmp/Topografic_1-1000.gpkg
           test -s /tmp/Topografic_1-1000.gpkg
@@ -138,6 +141,9 @@ jobs:
         continue-on-error: true
         run: |
           curl --fail --location --show-error --retry 3 \
+            --user-agent "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36" \
+            --referer "https://opendata-ajuntament.barcelona.cat/data/en/dataset/carrerer" \
+            --cookie /tmp/barcelona-cookies.txt \
             "https://opendata-ajuntament.barcelona.cat/data/dataset/d7802fd1-cdfb-4562-9148-d18722d7e2d8/resource/f0ee7ace-28ee-41ba-85d3-44f053bdac3a/download" \
             --output /tmp/carrerer.json
           python - <<'PY'
