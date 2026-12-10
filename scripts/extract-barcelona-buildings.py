@@ -46,7 +46,7 @@ def read_strings(archive: zipfile.ZipFile, node_id: str, field: int) -> list[str
     values, offset = [], 0
     for length in lengths:
         length = int(length)
-        values.append(raw[offset:offset + length].decode("utf-8", "replace").rstrip("\\x00"))
+        values.append(raw[offset:offset + length].decode("utf-8", "replace").rstrip("\x00"))
         offset += length
     return values
 
