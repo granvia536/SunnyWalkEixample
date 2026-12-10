@@ -279,12 +279,12 @@ function DistrictCanvas({
     if (!context) return;
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
     context.clearRect(0, 0, size.width, size.height);
-    context.fillStyle = backgroundColour;
+    context.fillStyle = '#05070B';
     context.fillRect(0, 0, size.width, size.height);
 
     // Derived block polygons first, so building footprints remain legible above them.
-    context.fillStyle = backgroundColour;
-    context.strokeStyle = backgroundColour === '#172A3A' ? 'rgba(255,255,255,0.24)' : 'rgba(70,80,90,0.28)';
+    context.fillStyle = '#080D14';
+    context.strokeStyle = 'rgba(255,255,255,0.13)';
     context.lineWidth = 1;
     for (const block of data.blocks) {
       for (const polygon of polygonCoordinates(block.geometry)) {
@@ -294,7 +294,7 @@ function DistrictCanvas({
 
     // Neighbourhood boundary outline.
     context.fillStyle = 'rgba(0, 0, 0, 0)';
-    context.strokeStyle = backgroundColour === '#172A3A' ? 'rgba(255,255,255,0.55)' : 'rgba(65,75,85,0.65)';
+    context.strokeStyle = 'rgba(255,255,255,0.55)';
     context.lineWidth = 2;
     for (const polygon of polygonCoordinates(data.boundary.geometry)) {
       drawPolygon(context, polygon, view.project);
@@ -304,8 +304,8 @@ function DistrictCanvas({
     for (const building of data.buildings) {
       const height = Number(building.properties.height_m) || 0;
       const opacity = Math.max(0.25, Math.min(0.78, 0.25 + height / 100));
-      context.fillStyle = backgroundColour === '#172A3A' ? `rgba(5, 15, 25, ${Math.max(0.45, opacity)})` : `rgba(133, 111, 87, ${opacity})`;
-      context.strokeStyle = backgroundColour === '#172A3A' ? 'rgba(225,235,245,0.28)' : 'rgba(91, 77, 62, 0.28)';
+      context.fillStyle = `rgba(20, 30, 43, ${Math.max(0.72, opacity)})`;
+      context.strokeStyle = 'rgba(190,210,230,0.34)';
       context.lineWidth = 0.45;
       for (const polygon of polygonCoordinates(building.geometry)) {
         drawPolygon(context, polygon, view.project);
@@ -314,7 +314,7 @@ function DistrictCanvas({
 
     // Street centre-lines.
     for (const road of data.roads) {
-      context.strokeStyle = getRoadLabel(road) === selectedRoadName ? '#b45309' : backgroundColour === '#172A3A' ? 'rgba(255,255,255,0.62)' : '#66717a';
+      context.strokeStyle = getRoadLabel(road) === selectedRoadName ? '#D4A017' : 'rgba(255,255,255,0.62)';
       context.lineWidth = getRoadLabel(road) === selectedRoadName ? 3.5 : 2.2;
       for (const line of lineCoordinates(road.geometry)) {
         drawLine(context, line, view.project);
@@ -465,16 +465,16 @@ function DistrictCanvas({
         aria-label="Map. Pinch to zoom, twist two fingers to rotate, drag to move; tap a block or street to select it."
         className="block h-full w-full cursor-crosshair"
       />
-      <div className="absolute right-3 top-3 flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white/95 shadow-md">
-        <button type="button" aria-label="Zoom in" onClick={() => changeZoom(1.5)} className="h-12 w-12 text-2xl font-semibold text-slate-800 active:bg-slate-100">+</button>
+      <div className="absolute right-3 top-3 flex flex-col overflow-hidden rounded-xl border border-white/15 bg-[#111923]/95 text-white shadow-xl shadow-black/40 backdrop-blur-md">
+        <button type="button" aria-label="Zoom in" onClick={() => changeZoom(1.5)} className="h-12 w-12 text-2xl font-semibold text-white active:bg-white/10">+</button>
         <div className="h-px bg-slate-200" />
-        <button type="button" aria-label="Zoom out" onClick={() => changeZoom(1 / 1.5)} className="h-12 w-12 text-2xl text-slate-800 active:bg-slate-100">−</button>
+        <button type="button" aria-label="Zoom out" onClick={() => changeZoom(1 / 1.5)} className="h-12 w-12 text-2xl text-white active:bg-white/10">−</button>
         <div className="h-px bg-slate-200" />
-        <button type="button" aria-label="Rotate map left" onClick={() => setRotation(value => value - 15)} className="h-11 w-12 text-lg text-slate-700">↶</button>
+        <button type="button" aria-label="Rotate map left" onClick={() => setRotation(value => value - 15)} className="h-11 w-12 text-lg text-slate-200 active:bg-white/10">↶</button>
         <div className="h-px bg-slate-200" />
         <button type="button" aria-label="Rotate map right" onClick={() => setRotation(value => value + 15)} className="h-11 w-12 text-lg text-slate-700">↷</button>
         <div className="h-px bg-slate-200" />
-        <button type="button" aria-label="Reset map view" onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }); setRotation(0); }} className="h-11 w-12 text-xs font-semibold text-slate-700">Reset</button>
+        <button type="button" aria-label="Reset map view" onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }); setRotation(0); }} className="h-11 w-12 text-xs font-semibold text-slate-200 active:bg-white/10">Reset</button>
       </div>
     </div>
   );
@@ -619,20 +619,7 @@ export function DistrictExplorer({ onBack }: { onBack: () => void }) {
     return values;
   }, [exposureResults]);
 
-  const mapBackgroundColour = useMemo(() => {
-    const [hours, minutes] = analysisTime.split(':').map(Number);
-    const solar = computeSolarPosition(analysisDate, hours * 60 + minutes);
-    if (solar.altitudeDeg <= 0.5) return '#172A3A';
-    if (selectedIsLiveTime && liveCloudCover !== null && (livePrecipitation || liveCloudCover >= 80)) return '#DCE3E8';
-    const totals = (exposureResults ?? []).reduce(
-      (sum, item) => ({ sunlit: sum.sunlit + item.sunlitSamples, samples: sum.samples + item.totalSamples }),
-      { sunlit: 0, samples: 0 },
-    );
-    const sunlitPct = totals.samples ? (totals.sunlit / totals.samples) * 100 : 0;
-    if (sunlitPct >= 48) return '#D4A017';
-    if (sunlitPct > 0) return '#F4A261';
-    return '#718096';
-  }, [analysisDate, analysisTime, selectedIsLiveTime, liveCloudCover, livePrecipitation, exposureResults]);
+  const mapBackgroundColour = '#05070B';
 
   const runBlockDailyAnalysis = () => {
     if (!data || !selectedBlock) return;
@@ -723,12 +710,12 @@ export function DistrictExplorer({ onBack }: { onBack: () => void }) {
         />
       )}
       <div className="absolute left-3 right-3 z-30 flex items-center gap-2 sm:left-4 sm:right-4" style={{ top: 'max(12px, env(safe-area-inset-top))' }}>
-        <button type="button" onClick={onBack} aria-label="Return to widget page" title="Widget" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-200/70 bg-white/90 text-2xl text-slate-800 shadow-lg backdrop-blur-md">‹</button>
+        <button type="button" onClick={onBack} aria-label="Return to widget page" title="Widget" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-[#111923]/90 text-2xl text-white shadow-xl shadow-black/40 backdrop-blur-md">‹</button>
         <select
           value={selectedRoadName}
           onChange={(event) => { setSelectedRoadName(event.target.value); setSelectedBlockId(null); setExposureResults(null); setAnalysisError(null); }}
           aria-label="Select street"
-          className="h-11 min-w-0 flex-1 rounded-xl border border-slate-200/70 bg-white/90 px-3 text-sm font-medium text-slate-900 shadow-lg backdrop-blur-md"
+          className="h-11 min-w-0 flex-1 rounded-xl border border-white/15 bg-[#111923]/90 px-3 text-sm font-medium text-white shadow-xl shadow-black/40 backdrop-blur-md"
         >
           <option value="">Select street</option>
           {streetOptions.map((name) => <option key={name} value={name}>{name}</option>)}
@@ -737,7 +724,7 @@ export function DistrictExplorer({ onBack }: { onBack: () => void }) {
           value={neighbourhoodCode}
           onChange={(event) => setNeighbourhoodCode(event.target.value)}
           aria-label="Select neighbourhood"
-          className="h-11 w-[7.5rem] shrink-0 rounded-xl border border-slate-200/70 bg-white/90 px-2 text-xs font-medium text-slate-900 shadow-lg backdrop-blur-md sm:w-56 sm:px-3 sm:text-sm"
+          className="h-11 w-[7.5rem] shrink-0 rounded-xl border border-white/15 bg-[#111923]/90 px-2 text-xs font-medium text-white shadow-xl shadow-black/40 backdrop-blur-md sm:w-56 sm:px-3 sm:text-sm"
         >
           {NEIGHBOURHOODS.map((item) => <option key={item.code} value={item.code}>{item.name}</option>)}
         </select>
