@@ -139,11 +139,11 @@ function featureCentre(feature: GeoFeature): [number, number] {
   ], [0, 0]);
 }
 
-function findEntencaDiputacioIntersection(roads: GeoFeature[]): [number, number] | null {
+function findMistralEntencaIntersection(roads: GeoFeature[]): [number, number] | null {
   const normalise = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase();
   const entenca = roads.filter((road) => normalise(getRoadLabel(road)).includes('entenca'));
-  const diputacio = roads.filter((road) => normalise(getRoadLabel(road)).includes('diputacio'));
-  for (const aRoad of entenca) for (const bRoad of diputacio) {
+  const mistral = roads.filter((road) => normalise(getRoadLabel(road)).includes('mistral'));
+  for (const aRoad of entenca) for (const bRoad of mistral) {
     for (const aLine of lineCoordinates(aRoad.geometry)) for (const bLine of lineCoordinates(bRoad.geometry)) {
       for (let i = 1; i < aLine.length; i += 1) for (let j = 1; j < bLine.length; j += 1) {
         const [ax, ay] = aLine[i - 1]; const [bx, by] = aLine[i];
@@ -296,10 +296,11 @@ function DistrictCanvas({
 
   useEffect(() => {
     if (framedData.current === data || size.width <= 320 || size.height <= 420) return;
-    const intersection = findEntencaDiputacioIntersection(data.roads);
+    const intersection = findMistralEntencaIntersection(data.roads);
     const entencaRoad = data.roads.find((road) => getRoadLabel(road).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase().includes('entenca'));
-    const firstEntencaPoint = entencaRoad ? lineCoordinates(entencaRoad.geometry)[0]?.[0] : undefined;
-    const targetPoint: [number, number] = intersection ?? (firstEntencaPoint ? [firstEntencaPoint[0], firstEntencaPoint[1]] : featureCentre(data.boundary));
+    const mistralRoad = data.roads.find((road) => getRoadLabel(road).normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLocaleLowerCase().includes('mistral'));
+    const firstMistralPoint = mistralRoad ? lineCoordinates(mistralRoad.geometry)[0]?.[0] : undefined;
+    const targetPoint: [number, number] = intersection ?? (firstMistralPoint ? [firstMistralPoint[0], firstMistralPoint[1]] : featureCentre(data.boundary));
     const targetBlock = data.blocks.find((block) => pointInGeometry(targetPoint, block.geometry))
       ?? data.blocks.reduce<GeoFeature | null>((nearest, block) => {
         if (!nearest) return block;
@@ -316,7 +317,7 @@ function DistrictCanvas({
       x: size.width * 0.5 - (screenX - size.width * 0.5) * openingZoom,
       y: size.height * 0.5 - (screenY - size.height * 0.5) * openingZoom,
     });
-    onSelectRoad(entencaRoad ? getRoadLabel(entencaRoad) : '');
+    onSelectRoad(mistralRoad ? getRoadLabel(mistralRoad) : '');
     if (targetBlock) onSelectBlock(String(targetBlock.id));
     framedData.current = data;
   }, [data, size, view, onSelectBlock]);
@@ -715,13 +716,13 @@ export function DistrictExplorer({ onBack }: { onBack: () => void }) {
           onSelectRoad={setSelectedRoadName}
         />
       )}
-      <div className="absolute left-3 right-[4.5rem] z-30 flex items-center gap-2 sm:left-4 sm:right-[4.5rem]" style={{ top: 'max(12px, env(safe-area-inset-top))' }}>
+      <div className="absolute left-3 right-[5.5rem] z-30 flex items-center gap-2 sm:left-4 sm:right-[5.5rem]" style={{ top: 'max(12px, env(safe-area-inset-top))' }}>
         <button type="button" onClick={onBack} aria-label="Return to widget page" title="Widget" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-[#111923]/90 text-2xl text-white shadow-xl shadow-black/40 backdrop-blur-md">‹</button>
         <select
           value={neighbourhoodCode}
           onChange={(event) => { setNeighbourhoodCode(event.target.value); setSelectedRoadName(''); setSelectedBlockId(null); }}
           aria-label="Select neighbourhood"
-          className="h-11 min-w-0 flex-1 truncate rounded-xl border border-white/15 bg-[#111923]/90 px-2 text-xs font-medium text-white shadow-xl shadow-black/40 backdrop-blur-md"
+          className="h-11 min-w-0 flex-1 truncate rounded-xl border border-white/15 bg-[#111923]/90 px-2 text-[10px] font-medium text-white shadow-xl shadow-black/40 backdrop-blur-md"
         >
           {NEIGHBOURHOODS.map((item) => <option key={item.code} value={item.code}>{item.name}</option>)}
         </select>
