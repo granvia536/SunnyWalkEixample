@@ -636,16 +636,6 @@ export function DistrictExplorer({ onBack }: { onBack: () => void }) {
     };
   }, [neighbourhoodCode]);
 
-  const streetOptions = useMemo(() => {
-    if (!data) return [];
-    const unique = new Map<string, string>();
-    for (const road of data.roads) {
-      const label = getRoadLabel(road);
-      unique.set(label, label);
-    }
-    return [...unique.values()].sort((a, b) => a.localeCompare(b));
-  }, [data]);
-
   const selectedRoads = useMemo(
     () => data?.roads.filter((road) => getRoadLabel(road) === selectedRoadName) ?? [],
     [data, selectedRoadName],
@@ -775,19 +765,10 @@ export function DistrictExplorer({ onBack }: { onBack: () => void }) {
       <div className="absolute left-3 right-3 z-30 flex items-center gap-2 sm:left-4 sm:right-4" style={{ top: 'max(12px, env(safe-area-inset-top))' }}>
         <button type="button" onClick={onBack} aria-label="Return to widget page" title="Widget" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-[#111923]/90 text-2xl text-white shadow-xl shadow-black/40 backdrop-blur-md">‹</button>
         <select
-          value={selectedRoadName}
-          onChange={(event) => { setSelectedRoadName(event.target.value); setSelectedBlockId(null); setExposureResults(null); setAnalysisError(null); }}
-          aria-label="Select street"
-          className="h-11 min-w-0 flex-1 rounded-xl border border-white/15 bg-[#111923]/90 px-3 text-sm font-medium text-white shadow-xl shadow-black/40 backdrop-blur-md"
-        >
-          <option value="">Select street</option>
-          {streetOptions.map((name) => <option key={name} value={name}>{name}</option>)}
-        </select>
-        <select
           value={neighbourhoodCode}
-          onChange={(event) => setNeighbourhoodCode(event.target.value)}
+          onChange={(event) => { setNeighbourhoodCode(event.target.value); setSelectedRoadName(''); setSelectedBlockId(null); }}
           aria-label="Select neighbourhood"
-          className="h-11 w-[7.5rem] shrink-0 rounded-xl border border-white/15 bg-[#111923]/90 px-2 text-xs font-medium text-white shadow-xl shadow-black/40 backdrop-blur-md sm:w-56 sm:px-3 sm:text-sm"
+          className="h-11 min-w-0 flex-1 rounded-xl border border-white/15 bg-[#111923]/90 px-3 text-sm font-medium text-white shadow-xl shadow-black/40 backdrop-blur-md"
         >
           {NEIGHBOURHOODS.map((item) => <option key={item.code} value={item.code}>{item.name}</option>)}
         </select>
