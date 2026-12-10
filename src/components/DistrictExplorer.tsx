@@ -210,7 +210,7 @@ function DistrictCanvas({
   const [size, setSize] = useState({ width: 900, height: 600 });
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
-  const [rotation, setRotation] = useState(0);
+  const [rotation, setRotation] = useState(-20);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const gesture = useRef<{ distance: number; angle: number; zoom: number; rotation: number; panX: number; panY: number; x: number; y: number } | null>(null);
   const moved = useRef(false);
@@ -236,7 +236,10 @@ function DistrictCanvas({
     const padding = 28;
     const spanX = Math.max(1, bounds.maxX - bounds.minX);
     const spanY = Math.max(1, bounds.maxY - bounds.minY);
-    const scale = Math.min((size.width - padding * 2) / spanX, (size.height - padding * 2) / spanY);
+    const angle = rotation * Math.PI / 180;
+    const rotatedSpanX = Math.abs(Math.cos(angle)) * spanX + Math.abs(Math.sin(angle)) * spanY;
+    const rotatedSpanY = Math.abs(Math.sin(angle)) * spanX + Math.abs(Math.cos(angle)) * spanY;
+    const scale = Math.min((size.width - padding * 2) / rotatedSpanX, (size.height - padding * 2) / rotatedSpanY);
     const offsetX = (size.width - spanX * scale) / 2;
     const offsetY = (size.height - spanY * scale) / 2;
     const project = (point: [number, number]): [number, number] => {
@@ -245,7 +248,6 @@ function DistrictCanvas({
       const baseY = offsetY + (bounds.maxY - y) * scale;
       const scaledX = (baseX - size.width / 2) * zoom;
       const scaledY = (baseY - size.height / 2) * zoom;
-      const angle = rotation * Math.PI / 180;
       return [
         size.width / 2 + scaledX * Math.cos(angle) - scaledY * Math.sin(angle) + pan.x,
         size.height / 2 + scaledX * Math.sin(angle) + scaledY * Math.cos(angle) + pan.y,
@@ -474,7 +476,7 @@ function DistrictCanvas({
         <div className="h-px bg-slate-200" />
         <button type="button" aria-label="Rotate map right" onClick={() => setRotation(value => value + 15)} className="h-11 w-12 text-lg text-slate-700">↷</button>
         <div className="h-px bg-slate-200" />
-        <button type="button" aria-label="Reset map view" onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }); setRotation(0); }} className="h-11 w-12 text-xs font-semibold text-slate-200 active:bg-white/10">Reset</button>
+        <button type="button" aria-label="Reset map view" onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }); setRotation(-20); }} className="h-11 w-12 text-xs font-semibold text-slate-200 active:bg-white/10">Reset</button>
       </div>
     </div>
   );
