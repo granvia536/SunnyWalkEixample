@@ -720,7 +720,7 @@ export function DistrictExplorer() {
                         <div className="space-y-2">
                           {blockDailyResults.map(item => {
                             const road = data.roads.find(feature => String(feature.properties.osm_id) === item.roadOsmId);
-                            return <div key={item.featureId} className="border-t border-slate-100 pt-2 text-xs"><div className="font-medium text-slate-800">{road ? getRoadLabel(road) : 'Road not identified'} · {item.side}</div><div className="mt-0.5 text-slate-600">{item.sunlitMinutes} min direct sun of {item.daylightMinutes} daylight min · {item.sampleCount} points · {item.sunlitPct}%</div></div>;
+                            return <div key={item.featureId} className="border-t border-slate-100 pt-2 text-xs"><div className="flex items-center justify-between gap-2"><span className="min-w-0 truncate font-medium text-slate-800">{road ? getRoadLabel(road) : 'Road not identified'} · {item.side}</span><strong className="shrink-0 tabular-nums text-slate-900">{item.sunlitPct}%</strong></div><div className="mt-1.5 h-2 overflow-hidden rounded-full bg-slate-200"><div className="h-full rounded-full bg-amber-500" style={{ width: item.sunlitPct + '%' }} /></div><div className="mt-1 text-[10px] text-slate-500">{item.sunlitMinutes} min · {item.sampleCount} points</div></div>;
                           })}
                         </div>
                         {blockDailyResults.length === 0 && <p className="text-xs text-amber-800">No mapped sidewalk sample points fall inside this derived block.</p>}
@@ -831,17 +831,18 @@ function VisualStat({ label, value, icon }: { label: string; value: string; icon
 }
 
 function ExposureDuration({ label, minutes, daylight, ways }: { label: string; minutes: number | null; daylight: number; ways: number }) {
-  return <div className="rounded-lg bg-slate-50 p-2.5"><div className="text-xs text-slate-500">{label}</div><div className="mt-1 font-mono text-lg font-semibold tabular-nums text-slate-900">{minutes === null ? '—' : minutes + ' min'}</div><div className="text-xs text-slate-500">{ways} mapped ways · {daylight} daylight min</div></div>;
+  const pct = minutes === null || !daylight ? 0 : Math.max(0, Math.min(100, Math.round(minutes / daylight * 100)));
+  return <div className="rounded-xl border border-slate-200 bg-white p-3"><div className="text-xs font-medium text-slate-600">{label}</div><div className="mt-1 font-mono text-xl font-semibold tabular-nums text-slate-900">{minutes === null ? '—' : minutes + ' min'}</div><div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-amber-500" style={{ width: pct + '%' }} /></div><div className="mt-1 text-[10px] text-slate-500">{pct}% of daylight · {ways} ways</div></div>;
 }
 
 function ExposureStat({ label, value, ways }: { label: string; value: number | null; ways: number }) {
+  const pct = value === null ? 0 : Math.max(0, Math.min(100, value));
   return (
-    <div className="rounded-lg bg-slate-50 p-2.5">
-      <div className="text-xs text-slate-500">{label}</div>
-      <div className="mt-1 font-mono text-lg font-semibold tabular-nums text-slate-900">
-        {value === null ? '—' : `${value}%`}
-      </div>
-      <div className="text-xs text-slate-500">{ways} mapped sidewalk ways</div>
+    <div className="rounded-xl border border-slate-200 bg-white p-3">
+      <div className="text-xs font-medium text-slate-600">{label}</div>
+      <div className="mt-1 font-mono text-2xl font-semibold tabular-nums text-slate-900">{value === null ? '—' : `${value}%`}</div>
+      <div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-emerald-500" style={{ width: pct + '%' }} /></div>
+      <div className="mt-1 text-[10px] text-slate-500">{ways} mapped pavement lines</div>
     </div>
   );
 }
