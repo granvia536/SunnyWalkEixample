@@ -318,11 +318,11 @@ function DistrictCanvas({
       const exposure = exposureById[String(sidewalk.id ?? sidewalk.properties.osm_id)];
       const weatherApplies = selectedIsLiveTime && liveCloudCover !== null;
       let colour = '#718096'; // Building Shade: blue-grey
-      if (weatherApplies && (livePrecipitation || liveCloudCover >= 80)) {
+      if (weatherApplies && (livePrecipitation || (liveCloudCover !== null && liveCloudCover >= 80))) {
         colour = '#DCE3E8'; // Overcast / Rain: Mist
       } else if (exposure !== undefined && exposure > 0) {
         colour = exposure >= 48 ? '#D4A017' : '#F4A261'; // Direct Sun / Partial Sun
-        if (weatherApplies && liveCloudCover >= 30 && colour === '#D4A017') colour = '#F4A261';
+        if (weatherApplies && liveCloudCover !== null && liveCloudCover >= 30 && colour === '#D4A017') colour = '#F4A261';
       }
       context.strokeStyle = exposure === undefined ? '#c17b52' : colour;
       context.lineWidth = exposure === undefined ? 1.6 : 3.6;
