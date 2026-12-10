@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { formatMinutesHHMM, getBarcelonaNow } from '../lib/solar';
 import { calculateSidewalkExposure, calculateBlockDailySidewalkExposure, type SidewalkExposure, type SidewalkDailyExposure } from '../lib/districtSolar';
 
@@ -200,6 +200,11 @@ function DistrictCanvas({
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [size, setSize] = useState({ width: 900, height: 600 });
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const pointers = useRef(new Map<number, { x: number; y: number }>());
+  const gesture = useRef<{ distance: number; zoom: number; panX: number; panY: number; x: number; y: number } | null>(null);
+  const moved = useRef(false);
 
   const bounds = useMemo(() => {
     const coordinates = data.boundary.geometry.coordinates as any[];
@@ -227,13 +232,15 @@ function DistrictCanvas({
     const offsetY = (size.height - spanY * scale) / 2;
     const project = (point: [number, number]): [number, number] => {
       const [x, y] = mercator(point);
+      const baseX = offsetX + (x - bounds.minX) * scale;
+      const baseY = offsetY + (bounds.maxY - y) * scale;
       return [
-        offsetX + (x - bounds.minX) * scale,
-        offsetY + (bounds.maxY - y) * scale,
+        size.width / 2 + (baseX - size.width / 2) * zoom + pan.x,
+        size.height / 2 + (baseY - size.height / 2) * zoom + pan.y,
       ];
     };
     return { scale, offsetX, offsetY, project };
-  }, [bounds, size]);
+  }, [bounds, size, zoom, pan]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -325,12 +332,60 @@ function DistrictCanvas({
     }
   }, [data, selectedBlockId, selectedRoadName, exposureById, size, view]);
 
+  const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    event.currentTarget.setPointerCapture(event.pointerId);
+    pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    const pts = [...pointers.current.values()];
+    if (pts.length === 2) {
+      gesture.current = {
+        distance: Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y),
+        zoom, panX: pan.x, panY: pan.y,
+        x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2,
+      };
+    } else {
+      gesture.current = { distance: 0, zoom, panX: pan.x, panY: pan.y, x: event.clientX, y: event.clientY };
+    }
+    moved.current = false;
+  };
+
+  const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!pointers.current.has(event.pointerId)) return;
+    pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    const pts = [...pointers.current.values()];
+    const start = gesture.current;
+    if (!start) return;
+    if (pts.length >= 2 && start.distance > 0) {
+      const distance = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      if (Math.abs(distance - start.distance) > 3) moved.current = true;
+      setZoom(Math.max(1, Math.min(8, start.zoom * distance / start.distance)));
+    } else if (pts.length === 1) {
+      const dx = event.clientX - start.x;
+      const dy = event.clientY - start.y;
+      if (Math.hypot(dx, dy) > 5) moved.current = true;
+      if (moved.current) setPan({ x: start.panX + dx, y: start.panY + dy });
+    }
+  };
+
+  const handlePointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
+    pointers.current.delete(event.pointerId);
+    if (pointers.current.size === 0) gesture.current = null;
+    else {
+      const remaining = [...pointers.current.values()][0];
+      gesture.current = { distance: 0, zoom, panX: pan.x, panY: pan.y, x: remaining.x, y: remaining.y };
+    }
+  };
+
+  const changeZoom = (factor: number) => setZoom(value => Math.max(1, Math.min(8, value * factor)));
+
   const handleClick = (event: MouseEvent<HTMLCanvasElement>) => {
+    if (moved.current) { moved.current = false; return; }
     const rect = event.currentTarget.getBoundingClientRect();
     const screenX = event.clientX - rect.left;
     const screenY = event.clientY - rect.top;
-    const mercatorX = bounds.minX + (screenX - view.offsetX) / view.scale;
-    const mercatorY = bounds.maxY - (screenY - view.offsetY) / view.scale;
+    const baseX = (screenX - size.width / 2 - pan.x) / zoom + size.width / 2;
+    const baseY = (screenY - size.height / 2 - pan.y) / zoom + size.height / 2;
+    const mercatorX = bounds.minX + (baseX - view.offsetX) / view.scale;
+    const mercatorY = bounds.maxY - (baseY - view.offsetY) / view.scale;
     const geographicPoint = inverseMercator(mercatorX, mercatorY);
 
     let nearestRoad: GeoFeature | null = null;
@@ -365,14 +420,32 @@ function DistrictCanvas({
   };
 
   return (
-    <div className="w-full overflow-hidden rounded-xl border border-slate-200 bg-[#f8f6f1]">
+    <div
+      className="relative h-[68svh] min-h-[480px] max-h-[820px] w-full overflow-hidden rounded-2xl border border-slate-200 bg-[#f8f6f1] shadow-sm"
+      style={{ touchAction: 'none' }}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerUp}
+      onPointerCancel={handlePointerUp}
+      onWheel={(event) => { event.preventDefault(); changeZoom(event.deltaY < 0 ? 1.18 : 0.85); }}
+    >
       <canvas
         ref={canvasRef}
         onClick={handleClick}
         role="img"
-        aria-label="Selectable map showing building mesh footprints, street centre-lines, mapped sidewalks and derived blocks"
-        className="block max-w-full cursor-crosshair"
+        aria-label="Zoomable map. Pinch with two fingers or drag to move; tap a block or street to select it."
+        className="block h-full w-full cursor-crosshair"
       />
+      <div className="absolute right-3 top-3 flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white/95 shadow-md">
+        <button type="button" aria-label="Zoom in" onClick={() => changeZoom(1.5)} className="h-12 w-12 text-2xl font-semibold text-slate-800 active:bg-slate-100">+</button>
+        <div className="h-px bg-slate-200" />
+        <button type="button" aria-label="Zoom out" onClick={() => changeZoom(1 / 1.5)} className="h-12 w-12 text-2xl text-slate-800 active:bg-slate-100">−</button>
+        <div className="h-px bg-slate-200" />
+        <button type="button" aria-label="Reset map view" onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }); }} className="h-11 w-12 text-xs font-semibold text-slate-700">Reset</button>
+      </div>
+      <div className="absolute bottom-3 left-3 rounded-lg bg-white/95 px-3 py-2 text-xs font-semibold text-slate-700 shadow">
+        {zoom.toFixed(1)}× · pinch to zoom · drag to move
+      </div>
     </div>
   );
 }
@@ -542,12 +615,9 @@ export function DistrictExplorer() {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
-            Eixample District Map
+            Eixample sunlight map
           </h1>
-          <p className="mt-1 max-w-3xl text-sm leading-relaxed text-slate-600">
-            Select a block or street. Building heights come from Barcelona’s 3D model;
-            street and sidewalk geometry comes from OpenStreetMap.
-          </p>
+          <p className="mt-1 text-sm text-slate-600">Explore blocks and streets. Pinch to zoom.</p>
         </div>
         <label className="flex flex-col gap-1 text-xs font-medium text-slate-600">
           Neighbourhood
@@ -576,12 +646,10 @@ export function DistrictExplorer() {
 
       {data && !loading && (
         <>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-            <Stat label="3D mesh objects" value={data.buildings.length.toLocaleString()} />
-            <Stat label="Median source height" value={`${medianHeight.toFixed(1)} m`} />
-            <Stat label="Maximum source height" value={`${maximumHeight.toFixed(1)} m`} />
-            <Stat label="Street segments" value={data.roads.length.toLocaleString()} />
-            <Stat label="Mapped sidewalks" value={data.sidewalks.length.toLocaleString()} />
+          <div className="grid grid-cols-3 gap-2">
+            <VisualStat label="3D buildings" value={data.buildings.length.toLocaleString()} icon="▦" />
+            <VisualStat label="Streets" value={data.roads.length.toLocaleString()} icon="↔" />
+            <VisualStat label="Pavements" value={data.sidewalks.length.toLocaleString()} icon="━" />
           </div>
 
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
@@ -594,15 +662,13 @@ export function DistrictExplorer() {
                 onSelectBlock={(id) => { setSelectedBlockId(id); setBlockDailyResults(null); setBlockDailyError(null); }}
                 onSelectRoad={setSelectedRoadName}
               />
-              <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-xs text-slate-600">
-                <Legend colour="#9b8268" label="3D building mesh footprints" />
-                <Legend colour="#66717a" label="Street centre-lines" />
-                <Legend colour="#c17b52" label="Explicit mapped sidewalks" />
-                <Legend colour="#d7d0c5" label="Derived block cells" />
+              <div className="mt-3 flex flex-wrap gap-3 text-[11px] font-medium text-slate-600">
+                <Legend colour="#9b8268" label="Buildings" />
+                <Legend colour="#66717a" label="Streets" />
+                <Legend colour="#c17b52" label="Mapped pavements" />
+                <Legend colour="#d7d0c5" label="Blocks" />
               </div>
-              <p className="mt-2 text-xs text-slate-500">
-                Tap a block polygon or a street line to inspect it. Side labels are relative to the direction of the OSM road way.
-              </p>
+              <p className="mt-2 text-xs text-slate-500">Tap a block or street. Use + / − or pinch to zoom, then drag to move around.</p>
             </div>
 
             <aside className="space-y-4 lg:col-span-4">
@@ -745,15 +811,24 @@ export function DistrictExplorer() {
             </aside>
           </div>
 
-          <div className="rounded-xl border border-slate-200 bg-white p-4 text-xs leading-relaxed text-slate-600">
-            <strong className="text-slate-800">Data notes:</strong> building footprints are source 3D mesh components, not guaranteed one per cadastral building. Sunlight uses a simplified horizontal-ground ray test, 5 m-spaced sidewalk samples, source mesh heights and a 2.5 m ray step. It does not model terrain elevation, vegetation, balconies, overhangs or diffuse sky light. Point-in-time percentages describe sampled points, not pavement area. Daily durations are 15-minute midpoint estimates averaged across 5 m sidewalk samples within the selected derived block; they are not area-weighted. Street lines and explicit sidewalks are © OpenStreetMap contributors (ODbL 1.0). Block cells are derived from road-centreline polygonisation and are not surveyed municipal façade/block polygons. The municipal 1:1000 vector dataset could not be retrieved by the build server.
-          </div>
+          <details className="rounded-xl border border-slate-200 bg-white p-4 text-xs leading-relaxed text-slate-600">
+            <summary className="cursor-pointer font-semibold text-slate-800">About the data and accuracy</summary>
+            <div className="mt-3"> building footprints are source 3D mesh components, not guaranteed one per cadastral building. Sunlight uses a simplified horizontal-ground ray test, 5 m-spaced sidewalk samples, source mesh heights and a 2.5 m ray step. It does not model terrain elevation, vegetation, balconies, overhangs or diffuse sky light. Point-in-time percentages describe sampled points, not pavement area. Daily durations are 15-minute midpoint estimates averaged across 5 m sidewalk samples within the selected derived block; they are not area-weighted. Street lines and explicit sidewalks are © OpenStreetMap contributors (ODbL 1.0). Block cells are derived from road-centreline polygonisation and are not surveyed municipal façade/block polygons. The municipal 1:1000 vector dataset could not be retrieved by the build server.</div>
+          </details>
         </>
       )}
     </section>
   );
 }
 
+
+
+function VisualStat({ label, value, icon }: { label: string; value: string; icon: string }) {
+  return <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5 shadow-sm">
+    <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-amber-50 text-xl text-amber-800">{icon}</span>
+    <span className="min-w-0"><span className="block text-[10px] font-medium uppercase tracking-wide text-slate-500">{label}</span><strong className="block text-base font-semibold tabular-nums text-slate-900">{value}</strong></span>
+  </div>;
+}
 
 function ExposureDuration({ label, minutes, daylight, ways }: { label: string; minutes: number | null; daylight: number; ways: number }) {
   return <div className="rounded-lg bg-slate-50 p-2.5"><div className="text-xs text-slate-500">{label}</div><div className="mt-1 font-mono text-lg font-semibold tabular-nums text-slate-900">{minutes === null ? '—' : minutes + ' min'}</div><div className="text-xs text-slate-500">{ways} mapped ways · {daylight} daylight min</div></div>;
