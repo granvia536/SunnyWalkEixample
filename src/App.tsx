@@ -167,11 +167,7 @@ export default function App() {
             <button
               type="button"
               onClick={openDistrictMap}
-              className={`py-1 whitespace-nowrap shrink-0 transition-colors hover:text-slate-900 ${
-                viewMode === 'district'
-                  ? 'text-slate-900 underline decoration-amber-600 decoration-2 underline-offset-4'
-                  : ''
-              }`}
+              className="py-1 whitespace-nowrap shrink-0 transition-colors hover:text-slate-900"
             >
               District Map
             </button>
@@ -242,7 +238,6 @@ export default function App() {
               </div>
             )}
 
-            {viewMode !== 'district' && (
             <div className="text-xs text-slate-600 hidden sm:flex items-center gap-2">
               <span>Carrer del Consell de Cent</span>
               <span aria-hidden="true">·</span>
@@ -250,11 +245,10 @@ export default function App() {
               <span aria-hidden="true">·</span>
               <span className="font-mono tabular-nums">41.39°N 2.16°E</span>
             </div>
-            )}
           </div>
 
           {/* Date Picker + Weather Refresh */}
-          {viewMode !== 'district' && (
+          {(
           <div className="flex flex-wrap items-center gap-2.5">
             <label className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-700 min-h-[40px]">
               <Calendar className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
@@ -500,17 +494,11 @@ export default function App() {
 
       {viewMode !== 'district' && <footer className="border-t border-slate-200 bg-white">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 sm:px-6 py-4 text-xs text-slate-500">
+          <span>SolCent Barcelona · Astronomical solar position &amp; Open-Meteo weather</span>
           <span>
-            {viewMode === 'district'
-              ? 'SunnyWalk Eixample · municipal 3D building heights · OSM streets and sidewalks'
-              : 'SolCent Barcelona · Astronomical solar position &amp; Open-Meteo weather'}
-          </span>
-          <span>
-            {viewMode === 'district'
-              ? 'Sidewalk geometry is limited to explicitly mapped OSM ways; sunlight is not yet calculated'
-              : weather?.isCachedFallback
-                ? 'Using cached weather observation'
-                : 'Carrer del Consell de Cent (Vilamarí to Passeig de Gràcia)'}
+            {weather?.isCachedFallback
+              ? 'Using cached weather observation'
+              : 'Carrer del Consell de Cent (Vilamarí to Passeig de Gràcia)'}
           </span>
         </div>
       </footer>}
