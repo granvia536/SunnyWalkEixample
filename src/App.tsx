@@ -23,8 +23,9 @@ import { CrossSectionDiagram } from './components/CrossSectionDiagram';
 import { DailySunTimeline } from './components/DailySunTimeline';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { DistrictExplorer } from './components/DistrictExplorer';
 
-type ViewMode = 'widget' | 'street';
+type ViewMode = 'widget' | 'street' | 'district';
 
 export default function App() {
   const initialNow = useMemo(() => getBarcelonaNow(), []);
@@ -33,8 +34,9 @@ export default function App() {
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
       if (params.get('view') === 'street') return 'street';
+      if (params.get('view') === 'widget') return 'widget';
     }
-    return 'widget';
+    return 'district';
   });
 
   const [compactWidget, setCompactWidget] = useState(false);
@@ -115,6 +117,11 @@ export default function App() {
     }
   };
 
+  const openDistrictMap = () => {
+    setViewMode('district');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col">
       {/* Top Bar Contract: 3 zones separated by gap-8 */}
@@ -159,6 +166,17 @@ export default function App() {
             </button>
             <button
               type="button"
+              onClick={openDistrictMap}
+              className={`py-1 whitespace-nowrap shrink-0 transition-colors hover:text-slate-900 ${
+                viewMode === 'district'
+                  ? 'text-slate-900 underline decoration-amber-600 decoration-2 underline-offset-4'
+                  : ''
+              }`}
+            >
+              District Map
+            </button>
+            <button
+              type="button"
               onClick={() => openStreetDiagram('daily-window-section')}
               className="py-1 whitespace-nowrap shrink-0 transition-colors hover:text-slate-900"
             >
@@ -183,7 +201,7 @@ export default function App() {
         {/* Compact View & Time Controls Strip */}
         <div className="mb-6 flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4">
           <div className="flex items-center gap-3">
-            {viewMode === 'street' ? (
+            {viewMode !== 'widget' ? (
               <button
                 type="button"
                 onClick={() => setViewMode('widget')}
@@ -223,6 +241,7 @@ export default function App() {
               </div>
             )}
 
+            {viewMode !== 'district' && (
             <div className="text-xs text-slate-600 hidden sm:flex items-center gap-2">
               <span>Carrer del Consell de Cent</span>
               <span aria-hidden="true">·</span>
@@ -230,9 +249,11 @@ export default function App() {
               <span aria-hidden="true">·</span>
               <span className="font-mono tabular-nums">41.39°N 2.16°E</span>
             </div>
+            )}
           </div>
 
           {/* Date Picker + Weather Refresh */}
+          {viewMode !== 'district' && (
           <div className="flex flex-wrap items-center gap-2.5">
             <label className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-700 min-h-[40px]">
               <Calendar className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
@@ -258,6 +279,7 @@ export default function App() {
               {weather?.isLive ? 'Weather Live' : 'Refresh Weather'}
             </button>
           </div>
+          )}
         </div>
 
         {/* VIEW 1: WIDGET MODE */}
@@ -267,12 +289,22 @@ export default function App() {
             <div className="lg:col-span-6 space-y-4">
               <div className="flex items-center justify-between">
                 <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
-                  Street Sunlight Widget
+                  Reference Street Sunlight Widget
                 </h1>
                 <span className="font-mono tabular-nums text-xs text-slate-500">
                   {isLiveNow ? `Now · ${formatMinutesHHMM(minutesOfDay)}` : formatMinutesHHMM(minutesOfDay)}
                 </span>
+                <button
+                  type="button"
+                  onClick={openDistrictMap}
+                  className="rounded-lg bg-slate-900 px-3 py-2 text-xs font-medium text-white hover:bg-slate-800"
+                >
+                  District Map
+                </button>
               </div>
+              <p className="text-xs leading-relaxed text-slate-500">
+                This is the original single-corridor reference model. Its fixed building-height assumption is not used for the district data map.
+              </p>
 
               <SunWidgetCard
                 snapshot={snapshot}
@@ -334,8 +366,7 @@ export default function App() {
                   Daily Building Clearance &amp; Local Conditions
                 </h2>
                 <p className="mt-1 text-sm text-slate-600 leading-relaxed">
-                  Eixample facades along Consell de Cent average 21.5 m across a 20 m street width.
-                  Sun reaches street level either when altitude clears the SE rooftops or when afternoon azimuth aligns down the 45° corridor.
+                  This reference calculation assumes 21.5 m façades and a 20 m street width along the original Consell de Cent corridor. It is not a measured result for the three-neighbourhood district map.
                 </p>
 
                 <dl className="mt-5 grid grid-cols-2 gap-4 border-t border-slate-100 pt-4 sm:grid-cols-4">
@@ -461,17 +492,23 @@ export default function App() {
             </div>
           </div>
         )}
+
+        {viewMode === 'district' && <DistrictExplorer />}
       </main>
 
       <footer className="border-t border-slate-200 bg-white">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 sm:px-6 py-4 text-xs text-slate-500">
           <span>
-            SolCent Barcelona · Astronomical solar position &amp; Open-Meteo weather
+            {viewMode === 'district'
+              ? 'SunnyWalk Eixample · municipal 3D building heights · OSM streets and sidewalks'
+              : 'SolCent Barcelona · Astronomical solar position &amp; Open-Meteo weather'}
           </span>
           <span>
-            {weather?.isCachedFallback
-              ? 'Using cached weather observation'
-              : 'Carrer del Consell de Cent (Vilamarí to Passeig de Gràcia)'}
+            {viewMode === 'district'
+              ? 'Sidewalk geometry is limited to explicitly mapped OSM ways; sunlight is not yet calculated'
+              : weather?.isCachedFallback
+                ? 'Using cached weather observation'
+                : 'Carrer del Consell de Cent (Vilamarí to Passeig de Gràcia)'}
           </span>
         </div>
       </footer>

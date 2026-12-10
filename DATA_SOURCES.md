@@ -15,7 +15,9 @@ The preferred municipal vector source remains Ajuntament de Barcelona's [1:1000 
 
 The municipal [base road map WMS](https://datos.gob.es/en/catalogo/l01080193-mapa-base-de-viabilidad-de-la-ciudad-de-barcelona) depicts block façade outlines, parks, pavements and road separators; it remains a visual reference service, not a vector download. The municipal [street gazetteer](https://datos.gob.es/es/catalogo/l01080193-callejero-de-la-ciudad-de-barcelona) supplies official street names (CSV/JSON; last distribution update 12 November 2024; monthly update frequency), but its direct download also returned HTTP 403 from the GitHub runner.
 
-Current vector fallback: `scripts/fetch-osm-network.py` retrieves OSM highway ways, clips them to the three provisional neighbourhood boundaries and writes street centre-lines. It exports pavement geometry only for ways explicitly tagged `footway=sidewalk`; road tags such as `sidewalk=both` are retained as metadata but are not converted into invented pavement geometry. Block polygons are derived by polygonising OSM street centre-lines and are **not** surveyed municipal façade/block polygons. The output is stored under `public/data/osm/`.
+Current imported vector layers are from OpenStreetMap. The pipeline `scripts/fetch-osm-network.py` retrieves highway ways, clips them to the three provisional neighbourhood boundaries and stores street centre-lines in `public/data/osm/roads_*.geojson.gz`. It exports pavement geometry only for ways explicitly tagged `footway=sidewalk` in `sidewalks_*.geojson.gz`; road tags such as `sidewalk=both` are retained as metadata but are not converted into invented pavement geometry. The imported totals are 1,007 street segments and 1,084 explicit sidewalk segments. Side labels are relative to the direction of the OSM road way, not compass directions.
+
+Block cells in `blocks_derived_*.geojson.gz` are derived by polygonising OSM street centre-lines and neighbourhood boundaries: 107 for L'Antiga Esquerra, 122 for La Nova Esquerra and 111 for Sant Antoni. They are **not** surveyed municipal façade/block polygons. The data manifest is `public/data/osm/manifest.json`.
 
 OpenStreetMap data is licensed under the ODbL 1.0. Attribute **© OpenStreetMap contributors** and comply with its share-alike requirements: https://www.openstreetmap.org/copyright.
 
@@ -45,6 +47,6 @@ The ICGC also publishes a 1 m normalized digital surface/height model derived fr
 
 ## Important limitation
 
-The initial boundary file is only the geographic scope and remains provisional (2020 conversion). The building mesh components and heights are now published as neighbourhood-specific compressed GeoJSON. They are not yet integrated into the app's map or shadow calculation.
+The initial boundary file is only the geographic scope and remains provisional (2020 conversion). The building mesh components, OSM street centre-lines, explicitly mapped sidewalk ways and derived block cells are now published and displayed in the district map.
 
-The municipal topographic GeoPackage and street gazetteer could not be downloaded by the GitHub runner because the source server returned HTTP 403. OSM street centre-lines, explicit sidewalk ways and derived block polygons are therefore the current fallback. Explicit sidewalk coverage may be incomplete, and derived blocks do not represent surveyed façade boundaries. No pavement sunlight results should be shown until these limitations are exposed in the interface and the per-side solar calculations have been integrated and validated.
+The municipal topographic GeoPackage and street gazetteer could not be downloaded by the GitHub runner because the source server returned HTTP 403. Explicit sidewalk coverage may be incomplete, and derived blocks do not represent surveyed façade boundaries. The map labels these limitations. Pavement sunlight results are not yet calculated; per-side shadow modelling must be added before the app can report sunlight percentages.

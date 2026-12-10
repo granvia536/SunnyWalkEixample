@@ -1,0 +1,601 @@
+import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+
+type Geometry = {
+  type: string;
+  coordinates: any;
+};
+
+type GeoFeature = {
+  type: 'Feature';
+  id?: string | number;
+  properties: Record<string, any>;
+  geometry: Geometry;
+};
+
+type FeatureCollection = {
+  type: 'FeatureCollection';
+  features: GeoFeature[];
+};
+
+type DistrictData = {
+  boundary: GeoFeature;
+  buildings: GeoFeature[];
+  roads: GeoFeature[];
+  sidewalks: GeoFeature[];
+  blocks: GeoFeature[];
+};
+
+const NEIGHBOURHOODS = [
+  { code: '08', name: "L'Antiga Esquerra de l'Eixample" },
+  { code: '09', name: 'La Nova Esquerra de l’Eixample' },
+  { code: '10', name: 'Sant Antoni' },
+];
+
+const EARTH_RADIUS = 6378137;
+
+function mercator([longitude, latitude]: [number, number]): [number, number] {
+  const lat = Math.max(-85, Math.min(85, latitude));
+  const x = (longitude * Math.PI / 180) * EARTH_RADIUS;
+  const y = Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI / 360))) * EARTH_RADIUS;
+  return [x, y];
+}
+
+function inverseMercator(x: number, y: number): [number, number] {
+  const longitude = (x / EARTH_RADIUS) * 180 / Math.PI;
+  const latitude = (2 * Math.atan(Math.exp(y / EARTH_RADIUS)) - Math.PI / 2) * 180 / Math.PI;
+  return [longitude, latitude];
+}
+
+async function loadGzipCollection(path: string): Promise<FeatureCollection> {
+  const response = await fetch(path);
+  if (!response.ok) {
+    throw new Error(`Could not load ${path} (HTTP ${response.status}).`);
+  }
+  const compressed = await response.arrayBuffer();
+  let text: string;
+  try {
+    if (typeof DecompressionStream === 'undefined') {
+      throw new Error('Gzip decompression is unavailable.');
+    }
+    const stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream('gzip'));
+    text = await new Response(stream).text();
+  } catch {
+    // Some static hosts transparently decompress .gz assets before fetch receives them.
+    text = new TextDecoder().decode(compressed);
+  }
+  return JSON.parse(text) as FeatureCollection;
+}
+
+function getRoadLabel(feature: GeoFeature): string {
+  const name = feature.properties.name;
+  return name || `Unnamed ${feature.properties.highway || 'street'} · ${feature.properties.osm_id}`;
+}
+
+function pointInRing(point: [number, number], ring: number[][]): boolean {
+  const [x, y] = point;
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const xi = ring[i][0];
+    const yi = ring[i][1];
+    const xj = ring[j][0];
+    const yj = ring[j][1];
+    const crosses = (yi > y) !== (yj > y)
+      && x < ((xj - xi) * (y - yi)) / ((yj - yi) || 1e-12) + xi;
+    if (crosses) inside = !inside;
+  }
+  return inside;
+}
+
+function pointInGeometry(point: [number, number], geometry: Geometry): boolean {
+  if (geometry.type === 'Polygon') {
+    const rings = geometry.coordinates as number[][][];
+    return Boolean(rings[0] && pointInRing(point, rings[0]))
+      && !rings.slice(1).some((ring) => pointInRing(point, ring));
+  }
+  if (geometry.type === 'MultiPolygon') {
+    return (geometry.coordinates as number[][][][]).some((polygon) =>
+      Boolean(polygon[0] && pointInRing(point, polygon[0]))
+      && !polygon.slice(1).some((ring) => pointInRing(point, ring))
+    );
+  }
+  return false;
+}
+
+function lineCoordinates(geometry: Geometry): number[][][] {
+  if (geometry.type === 'LineString') return [geometry.coordinates as number[][]];
+  if (geometry.type === 'MultiLineString') return geometry.coordinates as number[][][];
+  return [];
+}
+
+function polygonCoordinates(geometry: Geometry): number[][][][] {
+  if (geometry.type === 'Polygon') return [geometry.coordinates as number[][][]];
+  if (geometry.type === 'MultiPolygon') return geometry.coordinates as number[][][][];
+  return [];
+}
+
+function drawLine(
+  context: CanvasRenderingContext2D,
+  coordinates: number[][],
+  project: (point: [number, number]) => [number, number],
+) {
+  if (coordinates.length < 2) return;
+  context.beginPath();
+  coordinates.forEach((coordinate, index) => {
+    const [x, y] = project([coordinate[0], coordinate[1]]);
+    if (index === 0) context.moveTo(x, y);
+    else context.lineTo(x, y);
+  });
+  context.stroke();
+}
+
+function drawPolygon(
+  context: CanvasRenderingContext2D,
+  rings: number[][][],
+  project: (point: [number, number]) => [number, number],
+) {
+  if (!rings[0] || rings[0].length < 3) return;
+  context.beginPath();
+  for (const ring of rings) {
+    ring.forEach((coordinate, index) => {
+      const [x, y] = project([coordinate[0], coordinate[1]]);
+      if (index === 0) context.moveTo(x, y);
+      else context.lineTo(x, y);
+    });
+    context.closePath();
+  }
+  context.fill('evenodd');
+  context.stroke();
+}
+
+function distanceToSegment(
+  point: [number, number],
+  start: [number, number],
+  end: [number, number],
+): number {
+  const dx = end[0] - start[0];
+  const dy = end[1] - start[1];
+  if (dx === 0 && dy === 0) {
+    return Math.hypot(point[0] - start[0], point[1] - start[1]);
+  }
+  const t = Math.max(0, Math.min(1,
+    ((point[0] - start[0]) * dx + (point[1] - start[1]) * dy) / (dx * dx + dy * dy)
+  ));
+  return Math.hypot(
+    point[0] - (start[0] + t * dx),
+    point[1] - (start[1] + t * dy),
+  );
+}
+
+function DistrictCanvas({
+  data,
+  selectedBlockId,
+  selectedRoadName,
+  onSelectBlock,
+  onSelectRoad,
+}: {
+  data: DistrictData;
+  selectedBlockId: string | null;
+  selectedRoadName: string;
+  onSelectBlock: (id: string | null) => void;
+  onSelectRoad: (name: string) => void;
+}) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [size, setSize] = useState({ width: 900, height: 600 });
+
+  const bounds = useMemo(() => {
+    const coordinates = data.boundary.geometry.coordinates as any[];
+    const points: number[][] = [];
+    const collect = (value: any) => {
+      if (Array.isArray(value) && typeof value[0] === 'number') points.push(value);
+      else if (Array.isArray(value)) value.forEach(collect);
+    };
+    collect(coordinates);
+    const projected = points.map((point) => mercator([point[0], point[1]]));
+    return {
+      minX: Math.min(...projected.map((point) => point[0])),
+      minY: Math.min(...projected.map((point) => point[1])),
+      maxX: Math.max(...projected.map((point) => point[0])),
+      maxY: Math.max(...projected.map((point) => point[1])),
+    };
+  }, [data.boundary]);
+
+  const view = useMemo(() => {
+    const padding = 28;
+    const spanX = Math.max(1, bounds.maxX - bounds.minX);
+    const spanY = Math.max(1, bounds.maxY - bounds.minY);
+    const scale = Math.min((size.width - padding * 2) / spanX, (size.height - padding * 2) / spanY);
+    const offsetX = (size.width - spanX * scale) / 2;
+    const offsetY = (size.height - spanY * scale) / 2;
+    const project = (point: [number, number]): [number, number] => {
+      const [x, y] = mercator(point);
+      return [
+        offsetX + (x - bounds.minX) * scale,
+        offsetY + (bounds.maxY - y) * scale,
+      ];
+    };
+    return { scale, offsetX, offsetY, project };
+  }, [bounds, size]);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const parent = canvas.parentElement;
+    if (!parent) return;
+    const observer = new ResizeObserver((entries) => {
+      const rect = entries[0]?.contentRect;
+      if (rect) setSize({ width: Math.max(320, rect.width), height: Math.max(420, rect.height) });
+    });
+    observer.observe(parent);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ratio = window.devicePixelRatio || 1;
+    canvas.width = Math.round(size.width * ratio);
+    canvas.height = Math.round(size.height * ratio);
+    canvas.style.width = `${size.width}px`;
+    canvas.style.height = `${size.height}px`;
+    const context = canvas.getContext('2d');
+    if (!context) return;
+    context.setTransform(ratio, 0, 0, ratio, 0, 0);
+    context.clearRect(0, 0, size.width, size.height);
+    context.fillStyle = '#f8f6f1';
+    context.fillRect(0, 0, size.width, size.height);
+
+    // Derived block polygons first, so building footprints remain legible above them.
+    context.fillStyle = '#eee9e0';
+    context.strokeStyle = '#d7d0c5';
+    context.lineWidth = 1;
+    for (const block of data.blocks) {
+      for (const polygon of polygonCoordinates(block.geometry)) {
+        drawPolygon(context, polygon, view.project);
+      }
+    }
+
+    // Neighbourhood boundary outline.
+    context.fillStyle = 'rgba(0, 0, 0, 0)';
+    context.strokeStyle = '#9b9488';
+    context.lineWidth = 2;
+    for (const polygon of polygonCoordinates(data.boundary.geometry)) {
+      drawPolygon(context, polygon, view.project);
+    }
+
+    // Municipal 3D mesh footprints, shaded by their source height values.
+    for (const building of data.buildings) {
+      const height = Number(building.properties.height_m) || 0;
+      const opacity = Math.max(0.25, Math.min(0.78, 0.25 + height / 100));
+      context.fillStyle = `rgba(133, 111, 87, ${opacity})`;
+      context.strokeStyle = 'rgba(91, 77, 62, 0.28)';
+      context.lineWidth = 0.45;
+      for (const polygon of polygonCoordinates(building.geometry)) {
+        drawPolygon(context, polygon, view.project);
+      }
+    }
+
+    // Street centre-lines.
+    for (const road of data.roads) {
+      context.strokeStyle = getRoadLabel(road) === selectedRoadName ? '#b45309' : '#66717a';
+      context.lineWidth = getRoadLabel(road) === selectedRoadName ? 3.5 : 2.2;
+      for (const line of lineCoordinates(road.geometry)) {
+        drawLine(context, line, view.project);
+      }
+    }
+
+    // Only explicit OSM sidewalk ways are drawn as pavement geometry.
+    context.strokeStyle = '#c17b52';
+    context.lineWidth = 1.6;
+    for (const sidewalk of data.sidewalks) {
+      for (const line of lineCoordinates(sidewalk.geometry)) {
+        drawLine(context, line, view.project);
+      }
+    }
+
+    const selectedBlock = data.blocks.find((block) => String(block.id) === selectedBlockId);
+    if (selectedBlock) {
+      context.fillStyle = 'rgba(217, 119, 6, 0.16)';
+      context.strokeStyle = '#b45309';
+      context.lineWidth = 2.4;
+      for (const polygon of polygonCoordinates(selectedBlock.geometry)) {
+        drawPolygon(context, polygon, view.project);
+      }
+    }
+  }, [data, selectedBlockId, selectedRoadName, size, view]);
+
+  const handleClick = (event: MouseEvent<HTMLCanvasElement>) => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    const screenX = event.clientX - rect.left;
+    const screenY = event.clientY - rect.top;
+    const mercatorX = bounds.minX + (screenX - view.offsetX) / view.scale;
+    const mercatorY = bounds.maxY - (screenY - view.offsetY) / view.scale;
+    const geographicPoint = inverseMercator(mercatorX, mercatorY);
+
+    let nearestRoad: GeoFeature | null = null;
+    let nearestDistance = 13;
+    for (const road of data.roads) {
+      for (const line of lineCoordinates(road.geometry)) {
+        for (let index = 1; index < line.length; index += 1) {
+          const start = view.project([line[index - 1][0], line[index - 1][1]]);
+          const end = view.project([line[index][0], line[index][1]]);
+          const distance = distanceToSegment([screenX, screenY], start, end);
+          if (distance < nearestDistance) {
+            nearestDistance = distance;
+            nearestRoad = road;
+          }
+        }
+      }
+    }
+    if (nearestRoad) {
+      onSelectBlock(null);
+      onSelectRoad(getRoadLabel(nearestRoad));
+      return;
+    }
+
+    const block = data.blocks.find((feature) => pointInGeometry(geographicPoint, feature.geometry));
+    if (block) {
+      onSelectBlock(String(block.id));
+      onSelectRoad('');
+    } else {
+      onSelectBlock(null);
+      onSelectRoad('');
+    }
+  };
+
+  return (
+    <div className="w-full overflow-hidden rounded-xl border border-slate-200 bg-[#f8f6f1]">
+      <canvas
+        ref={canvasRef}
+        onClick={handleClick}
+        role="img"
+        aria-label="Selectable map showing building mesh footprints, street centre-lines, mapped sidewalks and derived blocks"
+        className="block max-w-full cursor-crosshair"
+      />
+    </div>
+  );
+}
+
+export function DistrictExplorer() {
+  const [neighbourhoodCode, setNeighbourhoodCode] = useState('08');
+  const [data, setData] = useState<DistrictData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [selectedBlockId, setSelectedBlockId] = useState<string | null>(null);
+  const [selectedRoadName, setSelectedRoadName] = useState('');
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    setSelectedBlockId(null);
+    setSelectedRoadName('');
+
+    const load = async () => {
+      try {
+        const [boundaryResponse, buildings, roads, sidewalks, blocks] = await Promise.all([
+          fetch('/data/neighbourhoods.geojson').then(async (response) => {
+            if (!response.ok) throw new Error('Could not load neighbourhood boundaries.');
+            return response.json() as Promise<FeatureCollection>;
+          }),
+          loadGzipCollection(`/data/buildings/buildings_${neighbourhoodCode}.geojson.gz`),
+          loadGzipCollection(`/data/osm/roads_${neighbourhoodCode}.geojson.gz`),
+          loadGzipCollection(`/data/osm/sidewalks_${neighbourhoodCode}.geojson.gz`),
+          loadGzipCollection(`/data/osm/blocks_derived_${neighbourhoodCode}.geojson.gz`),
+        ]);
+        const boundary = boundaryResponse.features.find(
+          (feature) => String(feature.properties.neighbourhoodCode) === neighbourhoodCode
+        );
+        if (!boundary) throw new Error('The selected neighbourhood boundary is missing.');
+        if (!cancelled) {
+          setData({
+            boundary,
+            buildings: buildings.features,
+            roads: roads.features,
+            sidewalks: sidewalks.features,
+            blocks: blocks.features,
+          });
+          setLoading(false);
+        }
+      } catch (loadError) {
+        if (!cancelled) {
+          setError(loadError instanceof Error ? loadError.message : 'The GIS layers could not be loaded.');
+          setLoading(false);
+        }
+      }
+    };
+
+    void load();
+    return () => {
+      cancelled = true;
+    };
+  }, [neighbourhoodCode]);
+
+  const streetOptions = useMemo(() => {
+    if (!data) return [];
+    const unique = new Map<string, string>();
+    for (const road of data.roads) {
+      const label = getRoadLabel(road);
+      unique.set(label, label);
+    }
+    return [...unique.values()].sort((a, b) => a.localeCompare(b));
+  }, [data]);
+
+  const selectedRoads = useMemo(
+    () => data?.roads.filter((road) => getRoadLabel(road) === selectedRoadName) ?? [],
+    [data, selectedRoadName],
+  );
+  const selectedRoad = selectedRoads[0] ?? null;
+  const selectedSidewalks = useMemo(() => {
+    if (!selectedRoad) return [];
+    const ids = new Set(selectedRoads.map((road) => String(road.properties.osm_id)));
+    return data?.sidewalks.filter((sidewalk) =>
+      ids.has(String(sidewalk.properties.road_osm_id))
+    ) ?? [];
+  }, [data, selectedRoad, selectedRoads]);
+  const selectedBlock = data?.blocks.find((block) => String(block.id) === selectedBlockId) ?? null;
+
+  const buildingHeights = data?.buildings
+    .map((feature) => Number(feature.properties.height_m))
+    .filter((height) => Number.isFinite(height))
+    .sort((a, b) => a - b) ?? [];
+  const medianHeight = buildingHeights.length
+    ? buildingHeights[Math.floor(buildingHeights.length / 2)]
+    : 0;
+  const maximumHeight = buildingHeights.length ? buildingHeights[buildingHeights.length - 1] : 0;
+
+  const currentNeighbourhood = NEIGHBOURHOODS.find((item) => item.code === neighbourhoodCode);
+
+  return (
+    <section className="space-y-5">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
+            Eixample District Map
+          </h1>
+          <p className="mt-1 max-w-3xl text-sm leading-relaxed text-slate-600">
+            Select a block or street. Building heights come from Barcelona’s 3D model;
+            street and sidewalk geometry comes from OpenStreetMap.
+          </p>
+        </div>
+        <label className="flex flex-col gap-1 text-xs font-medium text-slate-600">
+          Neighbourhood
+          <select
+            value={neighbourhoodCode}
+            onChange={(event) => setNeighbourhoodCode(event.target.value)}
+            className="min-w-64 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+          >
+            {NEIGHBOURHOODS.map((item) => (
+              <option key={item.code} value={item.code}>{item.name}</option>
+            ))}
+          </select>
+        </label>
+      </div>
+
+      {loading && (
+        <div className="rounded-xl border border-slate-200 bg-white p-8 text-sm text-slate-600">
+          Loading building, street, sidewalk and block geometry…
+        </div>
+      )}
+      {error && (
+        <div className="rounded-xl border border-red-200 bg-red-50 p-5 text-sm text-red-800">
+          {error}
+        </div>
+      )}
+
+      {data && !loading && (
+        <>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+            <Stat label="3D mesh objects" value={data.buildings.length.toLocaleString()} />
+            <Stat label="Median source height" value={`${medianHeight.toFixed(1)} m`} />
+            <Stat label="Maximum source height" value={`${maximumHeight.toFixed(1)} m`} />
+            <Stat label="Street segments" value={data.roads.length.toLocaleString()} />
+            <Stat label="Mapped sidewalks" value={data.sidewalks.length.toLocaleString()} />
+          </div>
+
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+            <div className="lg:col-span-8">
+              <DistrictCanvas
+                data={data}
+                selectedBlockId={selectedBlockId}
+                selectedRoadName={selectedRoadName}
+                onSelectBlock={setSelectedBlockId}
+                onSelectRoad={setSelectedRoadName}
+              />
+              <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-xs text-slate-600">
+                <Legend colour="#9b8268" label="3D building mesh footprints" />
+                <Legend colour="#66717a" label="Street centre-lines" />
+                <Legend colour="#c17b52" label="Explicit mapped sidewalks" />
+                <Legend colour="#d7d0c5" label="Derived block cells" />
+              </div>
+              <p className="mt-2 text-xs text-slate-500">
+                Tap a block polygon or a street line to inspect it. Side labels are relative to the direction of the OSM road way.
+              </p>
+            </div>
+
+            <aside className="space-y-4 lg:col-span-4">
+              <section className="rounded-xl border border-slate-200 bg-white p-4">
+                <h2 className="text-sm font-semibold text-slate-900">Street selection</h2>
+                <select
+                  value={selectedRoadName}
+                  onChange={(event) => {
+                    setSelectedRoadName(event.target.value);
+                    setSelectedBlockId(null);
+                  }}
+                  className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+                >
+                  <option value="">Select a mapped street…</option>
+                  {streetOptions.map((name) => <option key={name} value={name}>{name}</option>)}
+                </select>
+                {selectedRoad && (
+                  <div className="mt-3 space-y-2 text-sm">
+                    <div className="font-medium text-slate-900">{getRoadLabel(selectedRoad)}</div>
+                    <Detail label="Road type" value={String(selectedRoad.properties.highway || 'Not tagged')} />
+                    <Detail label="Sidewalk tag" value={String(selectedRoad.properties.sidewalk_tag || 'Not tagged')} />
+                    <Detail label="Mapped width" value={String(selectedRoad.properties.width_tag || 'Not recorded')} />
+                    <Detail label="Explicit sidewalk ways" value={String(selectedSidewalks.length)} />
+                    <Detail label="Left of OSM way" value={String(selectedSidewalks.filter((item) => item.properties.side_relative_to_road_way === 'left').length)} />
+                    <Detail label="Right of OSM way" value={String(selectedSidewalks.filter((item) => item.properties.side_relative_to_road_way === 'right').length)} />
+                  </div>
+                )}
+              </section>
+
+              <section className="rounded-xl border border-slate-200 bg-white p-4">
+                <h2 className="text-sm font-semibold text-slate-900">Block selection</h2>
+                {selectedBlock ? (
+                  <div className="mt-2 space-y-2 text-sm">
+                    <Detail label="Block reference" value={String(selectedBlock.properties.block_id)} />
+                    <Detail label="Area" value={`${Number(selectedBlock.properties.area_m2).toLocaleString()} m²`} />
+                    <Detail label="Boundary method" value="Street-centreline polygonisation" />
+                  </div>
+                ) : (
+                  <p className="mt-2 text-sm text-slate-600">Tap a block polygon on the map to inspect its reference and area.</p>
+                )}
+                <div className="mt-3 text-xs text-slate-500">
+                  {data.blocks.length} derived block polygons in {currentNeighbourhood?.name}.
+                </div>
+              </section>
+
+              <section className="rounded-xl border border-amber-200 bg-amber-50 p-4">
+                <h2 className="text-sm font-semibold text-amber-950">Pavement sunlight</h2>
+                <p className="mt-1 text-sm leading-relaxed text-amber-900">
+                  Sunlight percentages are not calculated yet. Only separately mapped OSM sidewalk ways have pavement geometry; missing sidewalks and widths are not guessed.
+                </p>
+              </section>
+            </aside>
+          </div>
+
+          <div className="rounded-xl border border-slate-200 bg-white p-4 text-xs leading-relaxed text-slate-600">
+            <strong className="text-slate-800">Data notes:</strong> building footprints are source 3D mesh components, not guaranteed one per cadastral building. Street lines and explicit sidewalks are © OpenStreetMap contributors (ODbL 1.0). Block cells are derived from road centre-lines and are not surveyed municipal façade boundaries. The municipal 1:1000 vector dataset could not be retrieved by the build server.
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
+function Stat({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-xl border border-slate-200 bg-white p-3">
+      <div className="text-xs text-slate-500">{label}</div>
+      <div className="mt-1 font-mono text-lg font-semibold tabular-nums text-slate-900">{value}</div>
+    </div>
+  );
+}
+
+function Detail({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex items-start justify-between gap-3">
+      <span className="text-xs text-slate-500">{label}</span>
+      <span className="text-right text-xs font-medium text-slate-800">{value}</span>
+    </div>
+  );
+}
+
+function Legend({ colour, label }: { colour: string; label: string }) {
+  return (
+    <span className="inline-flex items-center gap-2">
+      <span className="h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: colour }} />
+      {label}
+    </span>
+  );
+}
