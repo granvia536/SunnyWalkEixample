@@ -164,6 +164,59 @@ function drawPolygon(
   context.stroke();
 }
 
+function drawBuilding3D(
+  context: CanvasRenderingContext2D,
+  rings: number[][][],
+  project: (point: [number, number]) => [number, number],
+  projectHeight: (point: [number, number], height: number) => [number, number],
+  heightMetres: number,
+) {
+  const footprint = rings[0];
+  if (!footprint || footprint.length < 3) return;
+  const height = Math.max(2, Math.min(120, Number.isFinite(heightMetres) ? heightMetres : 0));
+  const roof = (point: number[]) => projectHeight([point[0], point[1]], height);
+  const base = (point: number[]) => project([point[0], point[1]]);
+
+  // Extruded outer walls. Each wall is a separate shaded face.
+  for (let index = 0; index < footprint.length - 1; index += 1) {
+    const a = footprint[index];
+    const b = footprint[index + 1];
+    const p0 = base(a);
+    const p1 = base(b);
+    const p2 = roof(b);
+    const p3 = roof(a);
+    context.beginPath();
+    context.moveTo(p0[0], p0[1]);
+    context.lineTo(p1[0], p1[1]);
+    context.lineTo(p2[0], p2[1]);
+    context.lineTo(p3[0], p3[1]);
+    context.closePath();
+    const edgeAngle = Math.atan2(p1[1] - p0[1], p1[0] - p0[0]);
+    const shade = 0.62 + 0.24 * Math.abs(Math.sin(edgeAngle));
+    context.fillStyle = `rgba(18, 29, 43, ${shade})`;
+    context.fill();
+    context.strokeStyle = 'rgba(170,195,220,0.22)';
+    context.lineWidth = 0.45;
+    context.stroke();
+  }
+
+  // Elevated roof plate, including any inner rings.
+  context.beginPath();
+  for (const ring of rings) {
+    ring.forEach((coordinate, index) => {
+      const [x, y] = roof(coordinate);
+      if (index === 0) context.moveTo(x, y);
+      else context.lineTo(x, y);
+    });
+    context.closePath();
+  }
+  context.fillStyle = height > 35 ? '#26384B' : '#1D2B3B';
+  context.fill('evenodd');
+  context.strokeStyle = 'rgba(205,220,238,0.42)';
+  context.lineWidth = 0.55;
+  context.stroke();
+}
+
 function distanceToSegment(
   point: [number, number],
   start: [number, number],
@@ -233,7 +286,7 @@ function DistrictCanvas({
   }, [data.boundary]);
 
   const view = useMemo(() => {
-    const padding = 28;
+    const padding = 86;
     const spanX = Math.max(1, bounds.maxX - bounds.minX);
     const spanY = Math.max(1, bounds.maxY - bounds.minY);
     const angle = rotation * Math.PI / 180;
@@ -253,7 +306,12 @@ function DistrictCanvas({
         size.height / 2 + scaledX * Math.sin(angle) + scaledY * Math.cos(angle) + pan.y,
       ];
     };
-    return { scale, offsetX, offsetY, project };
+    const heightScale = scale * zoom * 0.58;
+    const projectHeight = (point: [number, number], metres: number): [number, number] => {
+      const [x, y] = project(point);
+      return [x, y - Math.max(0, metres) * heightScale];
+    };
+    return { scale, offsetX, offsetY, project, projectHeight };
   }, [bounds, size, zoom, pan, rotation]);
 
   useEffect(() => {
@@ -302,15 +360,21 @@ function DistrictCanvas({
       drawPolygon(context, polygon, view.project);
     }
 
-    // Municipal 3D mesh footprints, shaded by their source height values.
-    for (const building of data.buildings) {
-      const height = Number(building.properties.height_m) || 0;
-      const opacity = Math.max(0.25, Math.min(0.78, 0.25 + height / 100));
-      context.fillStyle = `rgba(20, 30, 43, ${Math.max(0.72, opacity)})`;
-      context.strokeStyle = 'rgba(190,210,230,0.34)';
-      context.lineWidth = 0.45;
-      for (const polygon of polygonCoordinates(building.geometry)) {
-        drawPolygon(context, polygon, view.project);
+    // Sort buildings from the far side of the view to the near side before extrusion.
+    const buildingsInDrawOrder = data.buildings.map((building) => {
+      const firstPolygon = polygonCoordinates(building.geometry)[0];
+      const ring = firstPolygon?.[0] ?? [];
+      const centre = ring.length
+        ? ring.reduce((sum, point) => [sum[0] + point[0] / ring.length, sum[1] + point[1] / ring.length], [0, 0] as [number, number])
+        : [0, 0] as [number, number];
+      return { building, depth: view.project(centre)[1] };
+    }).sort((a, b) => a.depth - b.depth);
+
+    // Extrude the municipal building meshes using their recorded source heights.
+    for (const item of buildingsInDrawOrder) {
+      const height = Number(item.building.properties.height_m) || 0;
+      for (const polygon of polygonCoordinates(item.building.geometry)) {
+        drawBuilding3D(context, polygon, view.project, view.projectHeight, height);
       }
     }
 
