@@ -64,7 +64,11 @@ def download_transfer(url: str, output: str) -> None:
         json=payload,
         timeout=60,
     )
-    response.raise_for_status()
+    if response.status_code >= 400:
+        raise RuntimeError(
+            f"WeTransfer download API returned HTTP {response.status_code}: "
+            f"{response.text[:500]}"
+        )
     direct_link = response.json().get("direct_link")
     if not direct_link:
         raise RuntimeError("WeTransfer did not return a download link.")
