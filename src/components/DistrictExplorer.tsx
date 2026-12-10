@@ -56,7 +56,7 @@ async function fetchDistrictAsset(path: string): Promise<Response> {
   // Some preview/deployment hosts publish the app but omit Vite's public/data files.
   // The same versioned source files are committed in this repository, so use GitHub
   // raw content as a fallback rather than leaving the district map blank.
-  const relativePath = path.replace(/^\\/+/, '');
+  const relativePath = path.replace(/^\/+/, '');
   const fallbackUrl = `https://raw.githubusercontent.com/granvia536/SunnyWalkEixample/main/public/${relativePath}`;
   const fallbackResponse = await fetch(fallbackUrl);
   if (fallbackResponse.ok) return fallbackResponse;
