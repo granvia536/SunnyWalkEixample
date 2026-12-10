@@ -297,7 +297,6 @@ function DistrictCanvas({
   useEffect(() => {
     if (framedData.current === data || size.width <= 320 || size.height <= 420) return;
     const intersection = findMistralEntencaIntersection(data.roads);
-    const entencaRoad = data.roads.find((road) => getRoadLabel(road).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase().includes('entenca'));
     const mistralRoad = data.roads.find((road) => getRoadLabel(road).normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLocaleLowerCase().includes('mistral'));
     const firstMistralPoint = mistralRoad ? lineCoordinates(mistralRoad.geometry)[0]?.[0] : undefined;
     const targetPoint: [number, number] = intersection ?? (firstMistralPoint ? [firstMistralPoint[0], firstMistralPoint[1]] : featureCentre(data.boundary));
@@ -547,6 +546,17 @@ export function DistrictExplorer({ onBack }: { onBack: () => void }) {
   const [analysisError, setAnalysisError] = useState<string | null>(null);
   const [blockDailyResults, setBlockDailyResults] = useState<SidewalkDailyExposure[] | null>(null);
   const [blockDailyError, setBlockDailyError] = useState<string | null>(null);
+
+  // Keep the map's solar calculation aligned with Barcelona local time while it stays open.
+  useEffect(() => {
+    const updateLiveTime = () => {
+      const now = getBarcelonaNow();
+      setAnalysisDate(now.dateStr);
+      setAnalysisTime(formatMinutesHHMM(now.minutesOfDay));
+    };
+    const timer = window.setInterval(updateLiveTime, 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
