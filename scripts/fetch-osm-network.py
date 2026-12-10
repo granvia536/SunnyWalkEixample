@@ -26,9 +26,11 @@ from shapely.strtree import STRtree
 
 
 OVERPASS_ENDPOINTS = [
+    "https://overpass.private.coffee/api/interpreter",
+    "https://ovp.dresel.systems/api/interpreter",
     "https://overpass-api.de/api/interpreter",
-    "https://overpass.kumi.systems/api/interpreter",
-    "https://overpass.nchc.org.tw/api/interpreter",
+    "https://lz4.overpass-api.de/api/interpreter",
+    "https://maps.vk.com/osm/tools/overpass/api/interpreter",
 ]
 ROAD_TYPES = {
     "motorway", "trunk", "primary", "secondary", "tertiary",
@@ -90,7 +92,16 @@ def fetch_overpass(query):
             response = requests.post(
                 endpoint, data={"data": query}, headers=headers, timeout=(30, 240)
             )
+            if response.status_code >= 500 or "json" not in response.headers.get("content-type", "").lower():
+                response = requests.get(
+                    endpoint, params={"data": query}, headers=headers, timeout=(30, 240)
+                )
             response.raise_for_status()
+            if "json" not in response.headers.get("content-type", "").lower():
+                raise RuntimeError(
+                    f"Endpoint returned non-JSON content: {response.headers.get('content-type')}; "
+                    f"body starts {response.text[:120]!r}"
+                )
             payload = response.json()
             if payload.get("elements") is None:
                 raise RuntimeError("Overpass response has no elements array.")
