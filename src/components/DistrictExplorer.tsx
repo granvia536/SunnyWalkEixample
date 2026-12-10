@@ -306,7 +306,8 @@ function DistrictCanvas({
     if (framedData.current === data || size.width <= 320 || size.height <= 420) return;
     const intersection = findEntencaDiputacioIntersection(data.roads);
     const entencaRoad = data.roads.find((road) => getRoadLabel(road).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase().includes('entenca'));
-    const targetPoint = intersection ?? (entencaRoad ? lineCoordinates(entencaRoad.geometry)[0]?.[0] : null) ?? featureCentre(data.boundary);
+    const firstEntencaPoint = entencaRoad ? lineCoordinates(entencaRoad.geometry)[0]?.[0] : undefined;
+    const targetPoint: [number, number] = intersection ?? (firstEntencaPoint ? [firstEntencaPoint[0], firstEntencaPoint[1]] : featureCentre(data.boundary));
     const targetBlock = data.blocks.find((block) => pointInGeometry(targetPoint, block.geometry))
       ?? data.blocks.reduce<GeoFeature | null>((nearest, block) => {
         if (!nearest) return block;
@@ -323,7 +324,7 @@ function DistrictCanvas({
       x: size.width * 0.5 - (screenX - size.width * 0.5) * openingZoom,
       y: size.height * 0.5 - (screenY - size.height * 0.5) * openingZoom,
     });
-    setSelectedRoadName(entencaRoad ? getRoadLabel(entencaRoad) : '');
+    onSelectRoad(entencaRoad ? getRoadLabel(entencaRoad) : '');
     if (targetBlock) onSelectBlock(String(targetBlock.id));
     framedData.current = data;
   }, [data, size, view, onSelectBlock]);
