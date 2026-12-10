@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
-import { formatMinutesHHMM, getBarcelonaNow } from '../lib/solar';
+import { computeSolarPosition, formatMinutesHHMM, getBarcelonaNow } from '../lib/solar';
 import { calculateSidewalkExposure, calculateBlockDailySidewalkExposure, type SidewalkExposure, type SidewalkDailyExposure } from '../lib/districtSolar';
 
 type Geometry = {
@@ -191,6 +191,7 @@ function DistrictCanvas({
   selectedIsLiveTime,
   liveCloudCover,
   livePrecipitation,
+  backgroundColour,
   onSelectBlock,
   onSelectRoad,
 }: {
@@ -201,6 +202,7 @@ function DistrictCanvas({
   selectedIsLiveTime: boolean;
   liveCloudCover: number | null;
   livePrecipitation: boolean;
+  backgroundColour: string;
   onSelectBlock: (id: string | null) => void;
   onSelectRoad: (name: string) => void;
 }) {
@@ -277,12 +279,12 @@ function DistrictCanvas({
     if (!context) return;
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
     context.clearRect(0, 0, size.width, size.height);
-    context.fillStyle = '#f8f6f1';
+    context.fillStyle = backgroundColour;
     context.fillRect(0, 0, size.width, size.height);
 
     // Derived block polygons first, so building footprints remain legible above them.
-    context.fillStyle = '#eee9e0';
-    context.strokeStyle = '#d7d0c5';
+    context.fillStyle = backgroundColour;
+    context.strokeStyle = backgroundColour === '#172A3A' ? 'rgba(255,255,255,0.24)' : 'rgba(70,80,90,0.28)';
     context.lineWidth = 1;
     for (const block of data.blocks) {
       for (const polygon of polygonCoordinates(block.geometry)) {
@@ -292,7 +294,7 @@ function DistrictCanvas({
 
     // Neighbourhood boundary outline.
     context.fillStyle = 'rgba(0, 0, 0, 0)';
-    context.strokeStyle = '#9b9488';
+    context.strokeStyle = backgroundColour === '#172A3A' ? 'rgba(255,255,255,0.55)' : 'rgba(65,75,85,0.65)';
     context.lineWidth = 2;
     for (const polygon of polygonCoordinates(data.boundary.geometry)) {
       drawPolygon(context, polygon, view.project);
@@ -302,8 +304,8 @@ function DistrictCanvas({
     for (const building of data.buildings) {
       const height = Number(building.properties.height_m) || 0;
       const opacity = Math.max(0.25, Math.min(0.78, 0.25 + height / 100));
-      context.fillStyle = `rgba(133, 111, 87, ${opacity})`;
-      context.strokeStyle = 'rgba(91, 77, 62, 0.28)';
+      context.fillStyle = backgroundColour === '#172A3A' ? `rgba(5, 15, 25, ${Math.max(0.45, opacity)})` : `rgba(133, 111, 87, ${opacity})`;
+      context.strokeStyle = backgroundColour === '#172A3A' ? 'rgba(225,235,245,0.28)' : 'rgba(91, 77, 62, 0.28)';
       context.lineWidth = 0.45;
       for (const polygon of polygonCoordinates(building.geometry)) {
         drawPolygon(context, polygon, view.project);
@@ -312,7 +314,7 @@ function DistrictCanvas({
 
     // Street centre-lines.
     for (const road of data.roads) {
-      context.strokeStyle = getRoadLabel(road) === selectedRoadName ? '#b45309' : '#66717a';
+      context.strokeStyle = getRoadLabel(road) === selectedRoadName ? '#b45309' : backgroundColour === '#172A3A' ? 'rgba(255,255,255,0.62)' : '#66717a';
       context.lineWidth = getRoadLabel(road) === selectedRoadName ? 3.5 : 2.2;
       for (const line of lineCoordinates(road.geometry)) {
         drawLine(context, line, view.project);
@@ -346,7 +348,7 @@ function DistrictCanvas({
         drawPolygon(context, polygon, view.project);
       }
     }
-  }, [data, selectedBlockId, selectedRoadName, exposureById, size, view, selectedIsLiveTime, liveCloudCover, livePrecipitation]);
+  }, [data, selectedBlockId, selectedRoadName, exposureById, size, view, selectedIsLiveTime, liveCloudCover, livePrecipitation, backgroundColour]);
 
   const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     event.currentTarget.setPointerCapture(event.pointerId);
@@ -448,7 +450,7 @@ function DistrictCanvas({
 
   return (
     <div
-      className="relative h-[68svh] min-h-[480px] max-h-[820px] w-full overflow-hidden rounded-2xl border border-slate-200 bg-[#f8f6f1] shadow-sm"
+      className="absolute inset-0 w-full overflow-hidden"
       style={{ touchAction: 'none' }}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
@@ -474,14 +476,11 @@ function DistrictCanvas({
         <div className="h-px bg-slate-200" />
         <button type="button" aria-label="Reset map view" onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }); setRotation(0); }} className="h-11 w-12 text-xs font-semibold text-slate-700">Reset</button>
       </div>
-      <div className="absolute bottom-3 left-3 rounded-lg bg-white/95 px-3 py-2 text-xs font-semibold text-slate-700 shadow">
-        {zoom.toFixed(1)}× · {Math.round(((rotation % 360) + 360) % 360)}° · pinch / twist to zoom & rotate
-      </div>
     </div>
   );
 }
 
-export function DistrictExplorer() {
+export function DistrictExplorer({ onBack }: { onBack: () => void }) {
   const [neighbourhoodCode, setNeighbourhoodCode] = useState('08');
   const [data, setData] = useState<DistrictData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -620,6 +619,21 @@ export function DistrictExplorer() {
     return values;
   }, [exposureResults]);
 
+  const mapBackgroundColour = useMemo(() => {
+    const [hours, minutes] = analysisTime.split(':').map(Number);
+    const solar = computeSolarPosition(analysisDate, hours * 60 + minutes);
+    if (solar.altitudeDeg <= 0.5) return '#172A3A';
+    if (selectedIsLiveTime && liveCloudCover !== null && (livePrecipitation || liveCloudCover >= 80)) return '#DCE3E8';
+    const totals = (exposureResults ?? []).reduce(
+      (sum, item) => ({ sunlit: sum.sunlit + item.sunlitSamples, samples: sum.samples + item.totalSamples }),
+      { sunlit: 0, samples: 0 },
+    );
+    const sunlitPct = totals.samples ? (totals.sunlit / totals.samples) * 100 : 0;
+    if (sunlitPct >= 48) return '#D4A017';
+    if (sunlitPct > 0) return '#F4A261';
+    return '#718096';
+  }, [analysisDate, analysisTime, selectedIsLiveTime, liveCloudCover, livePrecipitation, exposureResults]);
+
   const runBlockDailyAnalysis = () => {
     if (!data || !selectedBlock) return;
     try {
@@ -688,224 +702,49 @@ export function DistrictExplorer() {
   const currentNeighbourhood = NEIGHBOURHOODS.find((item) => item.code === neighbourhoodCode);
 
   return (
-    <section className="space-y-5">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
-            Eixample sunlight map
-          </h1>
-          <p className="mt-1 text-sm text-slate-600">Explore blocks and streets. Pinch to zoom.</p>
-        </div>
-        <label className="flex flex-col gap-1 text-xs font-medium text-slate-600">
-          Neighbourhood
-          <select
-            value={neighbourhoodCode}
-            onChange={(event) => setNeighbourhoodCode(event.target.value)}
-            className="min-w-64 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
-          >
-            {NEIGHBOURHOODS.map((item) => (
-              <option key={item.code} value={item.code}>{item.name}</option>
-            ))}
-          </select>
-        </label>
-      </div>
-
+    <section className="relative h-full min-h-0 w-full overflow-hidden" style={{ backgroundColor: mapBackgroundColour }}>
       {loading && (
-        <div className="rounded-xl border border-slate-200 bg-white p-8 text-sm text-slate-600">
-          Loading building, street, sidewalk and block geometry…
+        <div className="absolute inset-0 z-10 flex items-center justify-center" style={{ backgroundColor: mapBackgroundColour }}>
+          <div className="h-8 w-8 animate-spin rounded-full border-2 border-current border-t-transparent opacity-70" aria-label="Loading map" />
         </div>
       )}
-      {error && (
-        <div className="rounded-xl border border-red-200 bg-red-50 p-5 text-sm text-red-800">
-          {error}
-        </div>
-      )}
-
       {data && !loading && (
-        <>
-          <div className="grid grid-cols-3 gap-2">
-            <VisualStat label="3D buildings" value={data.buildings.length.toLocaleString()} icon="▦" />
-            <VisualStat label="Streets" value={data.roads.length.toLocaleString()} icon="↔" />
-            <VisualStat label="Pavements" value={data.sidewalks.length.toLocaleString()} icon="━" />
-          </div>
-
-          <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-            <div className="lg:col-span-8">
-              <DistrictCanvas
-                data={data}
-                selectedBlockId={selectedBlockId}
-                selectedRoadName={selectedRoadName}
-                exposureById={exposureById}
-                selectedIsLiveTime={selectedIsLiveTime}
-                liveCloudCover={liveCloudCover}
-                livePrecipitation={livePrecipitation}
-                onSelectBlock={(id) => { setSelectedBlockId(id); setBlockDailyResults(null); setBlockDailyError(null); }}
-                onSelectRoad={setSelectedRoadName}
-              />
-              <div className="mt-3 grid grid-cols-2 gap-2 text-[11px] font-medium text-slate-700 sm:grid-cols-4">
-                <Legend colour="#D4A017" label="Direct Sun · 48%+" />
-                <Legend colour="#F4A261" label="Partial Sun" />
-                <Legend colour="#718096" label="Building Shade" />
-                <Legend colour="#DCE3E8" label="Overcast / Rain" />
-              </div>
-              <p className="mt-1 text-[10px] text-slate-500">
-                {selectedIsLiveTime && liveCloudCover !== null
-                  ? `Barcelona live cloud cover: ${liveCloudCover}% · ${livePrecipitation ? 'precipitation detected' : 'no precipitation detected'}`
-                  : 'Live weather overlay applies only when the selected date and time are close to now.'}
-                {weatherError ? ` · ${weatherError}` : ''}
-              </p>
-              <p className="mt-2 text-xs text-slate-500">Tap a block or street. Use + / − or pinch to zoom, then drag to move around.</p>
-            </div>
-
-            <aside className="space-y-4 lg:col-span-4">
-              <section className="rounded-xl border border-slate-200 bg-white p-4">
-                <h2 className="text-sm font-semibold text-slate-900">Street selection</h2>
-                <select
-                  value={selectedRoadName}
-                  onChange={(event) => {
-                    setSelectedRoadName(event.target.value);
-                    setSelectedBlockId(null);
-                    setExposureResults(null);
-                    setAnalysisError(null);
-                  }}
-                  className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
-                >
-                  <option value="">Select a mapped street…</option>
-                  {streetOptions.map((name) => <option key={name} value={name}>{name}</option>)}
-                </select>
-                {selectedRoad && (
-                  <div className="mt-3 space-y-2 text-sm">
-                    <div className="font-medium text-slate-900">{getRoadLabel(selectedRoad)}</div>
-                    <Detail label="Road type" value={String(selectedRoad.properties.highway || 'Not tagged')} />
-                    <Detail label="Sidewalk tag" value={String(selectedRoad.properties.sidewalk_tag || 'Not tagged')} />
-                    <Detail label="Mapped width" value={String(selectedRoad.properties.width_tag || 'Not recorded')} />
-                    <Detail label="Explicit sidewalk ways" value={String(selectedSidewalks.length)} />
-                    <Detail label="Left of OSM way" value={String(selectedSidewalks.filter((item) => item.properties.side_relative_to_road_way === 'left').length)} />
-                    <Detail label="Right of OSM way" value={String(selectedSidewalks.filter((item) => item.properties.side_relative_to_road_way === 'right').length)} />
-                  </div>
-                )}
-              </section>
-
-              <section className="rounded-xl border border-slate-200 bg-white p-4">
-                <h2 className="text-sm font-semibold text-slate-900">Block selection</h2>
-                {selectedBlock ? (
-                  <div className="mt-2 space-y-2 text-sm">
-                    <Detail label="Block reference" value={String(selectedBlock.properties.block_id)} />
-                    <Detail label="Area" value={`${Number(selectedBlock.properties.area_m2).toLocaleString()} m²`} />
-                    <Detail label="Boundary method" value="Street-centreline polygonisation" />
-                    <button type="button" onClick={runBlockDailyAnalysis} className="mt-2 w-full rounded-lg bg-slate-900 px-3 py-2.5 text-sm font-medium text-white hover:bg-slate-800">Calculate this block’s daily sunlight</button>
-                    {blockDailyError && <p className="text-xs text-red-700">{blockDailyError}</p>}
-                    {blockDailyResults && (
-                      <div className="mt-3 space-y-3">
-                        <p className="text-xs leading-relaxed text-slate-600">{analysisDate} · 15-minute time steps · average direct-sun minutes per mapped sidewalk sample point.</p>
-                        <div className="grid grid-cols-2 gap-2">
-                          <ExposureDuration label="Left of OSM road" minutes={blockDailySummary.left.minutes} daylight={blockDailySummary.left.daylight} ways={blockDailySummary.left.ways} />
-                          <ExposureDuration label="Right of OSM road" minutes={blockDailySummary.right.minutes} daylight={blockDailySummary.right.daylight} ways={blockDailySummary.right.ways} />
-                        </div>
-                        {blockDailySummary.unassigned.ways > 0 && <ExposureDuration label="Side unassigned" minutes={blockDailySummary.unassigned.minutes} daylight={blockDailySummary.unassigned.daylight} ways={blockDailySummary.unassigned.ways} />}
-                        <div className="space-y-2">
-                          {blockDailyResults.map(item => {
-                            const road = data.roads.find(feature => String(feature.properties.osm_id) === item.roadOsmId);
-                            return <div key={item.featureId} className="border-t border-slate-100 pt-2 text-xs"><div className="flex items-center justify-between gap-2"><span className="min-w-0 truncate font-medium text-slate-800">{road ? getRoadLabel(road) : 'Road not identified'} · {item.side}</span><strong className="shrink-0 tabular-nums text-slate-900">{item.sunlitPct}%</strong></div><div className="mt-1.5 h-2 overflow-hidden rounded-full bg-slate-200"><div className="h-full rounded-full bg-amber-500" style={{ width: item.sunlitPct + '%' }} /></div><div className="mt-1 text-[10px] text-slate-500">{item.sunlitMinutes} min · {item.sampleCount} points</div></div>;
-                          })}
-                        </div>
-                        {blockDailyResults.length === 0 && <p className="text-xs text-amber-800">No mapped sidewalk sample points fall inside this derived block.</p>}
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  <p className="mt-2 text-sm text-slate-600">Tap a block polygon on the map to inspect it and calculate its daily pavement sunlight.</p>
-                )}
-                <div className="mt-3 text-xs text-slate-500">
-                  {data.blocks.length} derived block polygons in {currentNeighbourhood?.name}.
-                </div>
-              </section>
-
-              <section className="rounded-xl border border-slate-200 bg-white p-4">
-                <h2 className="text-sm font-semibold text-slate-900">Pavement direct sunlight</h2>
-                <p className="mt-1 text-xs leading-relaxed text-slate-600">
-                  Select a street, choose a Barcelona local date and time, then calculate direct-sun visibility on its explicitly mapped sidewalk lines.
-                </p>
-                <div className="mt-3 grid grid-cols-2 gap-2">
-                  <label className="text-xs text-slate-600">
-                    Date
-                    <input
-                      type="date"
-                      value={analysisDate}
-                      onChange={(event) => {
-                        setAnalysisDate(event.target.value);
-                        setExposureResults(null);
-                        setBlockDailyResults(null);
-                      }}
-                      className="mt-1 w-full rounded-md border border-slate-300 px-2 py-2 text-sm text-slate-900"
-                    />
-                  </label>
-                  <label className="text-xs text-slate-600">
-                    Local time
-                    <input
-                      type="time"
-                      value={analysisTime}
-                      onChange={(event) => {
-                        setAnalysisTime(event.target.value);
-                        setExposureResults(null);
-                      }}
-                      className="mt-1 w-full rounded-md border border-slate-300 px-2 py-2 text-sm text-slate-900"
-                    />
-                  </label>
-                </div>
-                <button
-                  type="button"
-                  onClick={runSidewalkAnalysis}
-                  disabled={!selectedRoad || selectedSidewalks.length === 0}
-                  className="mt-3 w-full rounded-lg bg-slate-900 px-3 py-2.5 text-sm font-medium text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  Calculate selected street
-                </button>
-                {analysisError && <p className="mt-2 text-xs text-red-700">{analysisError}</p>}
-                {!selectedRoad && (
-                  <p className="mt-2 text-xs text-slate-500">Choose a street above to enable the calculation.</p>
-                )}
-                {selectedRoad && selectedSidewalks.length === 0 && (
-                  <p className="mt-2 text-xs text-amber-800">No explicit sidewalk lines are mapped for this street. No result can be calculated.</p>
-                )}
-                {exposureResults && (
-                  <div className="mt-4 space-y-3">
-                    <div className="text-xs font-medium text-slate-700">
-                      {selectedRoadName} · {analysisDate} · {analysisTime}
-                    </div>
-                    <div className="grid grid-cols-2 gap-2">
-                      <ExposureStat label="Left of mapped road" value={exposureSummary.left.pct} ways={exposureSummary.left.ways} />
-                      <ExposureStat label="Right of mapped road" value={exposureSummary.right.pct} ways={exposureSummary.right.ways} />
-                    </div>
-                    {exposureSummary.unassigned.ways > 0 && (
-                      <ExposureStat label="Side not assigned" value={exposureSummary.unassigned.pct} ways={exposureSummary.unassigned.ways} />
-                    )}
-                    <div className="space-y-1">
-                      {exposureResults.filter((item) => selectedSidewalks.some((sidewalk) => String(sidewalk.id ?? sidewalk.properties.osm_id) === item.featureId)).map((item) => (
-                        <div key={item.featureId} className="flex items-center justify-between gap-2 border-t border-slate-100 pt-2 text-xs">
-                          <span className="text-slate-600">{item.side === 'left' ? 'Left' : item.side === 'right' ? 'Right' : 'Unassigned'} · {item.name}</span>
-                          <strong className="tabular-nums text-slate-900">{item.totalSamples ? `${item.sunlitPct}%` : 'No samples'}</strong>
-                        </div>
-                      ))}
-                    </div>
-                    <p className="text-xs leading-relaxed text-slate-500">
-                      Percentages are the share of 5 m-spaced sample points with an unobstructed direct-sun ray, not the share of pavement area or the number of daylight hours.
-                    </p>
-                  </div>
-                )}
-              </section>
-            </aside>
-          </div>
-
-          <details className="rounded-xl border border-slate-200 bg-white p-4 text-xs leading-relaxed text-slate-600">
-            <summary className="cursor-pointer font-semibold text-slate-800">About the data and accuracy</summary>
-            <div className="mt-3"> building footprints are source 3D mesh components, not guaranteed one per cadastral building. Sunlight uses a simplified horizontal-ground ray test, 5 m-spaced sidewalk samples, source mesh heights and a 2.5 m ray step. It does not model terrain elevation, vegetation, balconies, overhangs or diffuse sky light. Point-in-time percentages describe sampled points, not pavement area. Daily durations are 15-minute midpoint estimates averaged across 5 m sidewalk samples within the selected derived block; they are not area-weighted. Street lines and explicit sidewalks are © OpenStreetMap contributors (ODbL 1.0). Block cells are derived from road-centreline polygonisation and are not surveyed municipal façade/block polygons. The municipal 1:1000 vector dataset could not be retrieved by the build server.</div>
-          </details>
-        </>
+        <DistrictCanvas
+          data={data}
+          selectedBlockId={selectedBlockId}
+          selectedRoadName={selectedRoadName}
+          exposureById={exposureById}
+          selectedIsLiveTime={selectedIsLiveTime}
+          liveCloudCover={liveCloudCover}
+          livePrecipitation={livePrecipitation}
+          backgroundColour={mapBackgroundColour}
+          onSelectBlock={(id) => { setSelectedBlockId(id); setBlockDailyResults(null); setBlockDailyError(null); }}
+          onSelectRoad={setSelectedRoadName}
+        />
       )}
+      <div className="absolute left-3 right-3 z-30 flex items-center gap-2 sm:left-4 sm:right-4" style={{ top: 'max(12px, env(safe-area-inset-top))' }}>
+        <button type="button" onClick={onBack} aria-label="Return to widget page" title="Widget" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-200/70 bg-white/90 text-2xl text-slate-800 shadow-lg backdrop-blur-md">‹</button>
+        <select
+          value={selectedRoadName}
+          onChange={(event) => { setSelectedRoadName(event.target.value); setSelectedBlockId(null); setExposureResults(null); setAnalysisError(null); }}
+          aria-label="Select street"
+          className="h-11 min-w-0 flex-1 rounded-xl border border-slate-200/70 bg-white/90 px-3 text-sm font-medium text-slate-900 shadow-lg backdrop-blur-md"
+        >
+          <option value="">Select street</option>
+          {streetOptions.map((name) => <option key={name} value={name}>{name}</option>)}
+        </select>
+        <select
+          value={neighbourhoodCode}
+          onChange={(event) => setNeighbourhoodCode(event.target.value)}
+          aria-label="Select neighbourhood"
+          className="h-11 w-[7.5rem] shrink-0 rounded-xl border border-slate-200/70 bg-white/90 px-2 text-xs font-medium text-slate-900 shadow-lg backdrop-blur-md sm:w-56 sm:px-3 sm:text-sm"
+        >
+          {NEIGHBOURHOODS.map((item) => <option key={item.code} value={item.code}>{item.name}</option>)}
+        </select>
+      </div>
+      {error && !loading && <div className="absolute inset-x-4 bottom-4 z-20 rounded-xl bg-white/90 p-3 text-center text-xs text-red-700 shadow-lg">Map unavailable</div>}
     </section>
   );
-}
 
 
 

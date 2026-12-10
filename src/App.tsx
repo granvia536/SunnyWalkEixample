@@ -123,7 +123,8 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col">
+    <div className={viewMode === 'district' ? "h-[100dvh] overflow-hidden bg-slate-50 text-slate-900 flex flex-col" : "min-h-screen bg-slate-50 text-slate-900 flex flex-col"}>
+      {viewMode !== 'district' && (
       {/* Top Bar Contract: 3 zones separated by gap-8 */}
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-sm">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-8 px-4 sm:px-6 h-14">
@@ -196,8 +197,9 @@ export default function App() {
           </div>
         </div>
       </header>
+      )}
 
-      <main id="top" className="mx-auto w-full max-w-7xl flex-1 px-4 sm:px-6 py-6 sm:py-8">
+      <main id="top" className={viewMode === 'district' ? "relative h-[100dvh] min-h-0 w-full flex-1 overflow-hidden" : "mx-auto w-full max-w-7xl flex-1 px-4 sm:px-6 py-6 sm:py-8"}>
         {/* Compact View & Time Controls Strip */}
         <div className="mb-6 flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4">
           <div className="flex items-center gap-3">
@@ -493,10 +495,10 @@ export default function App() {
           </div>
         )}
 
-        {viewMode === 'district' && <DistrictExplorer />}
+        {viewMode === 'district' && <DistrictExplorer onBack={() => setViewMode('widget')} />}
       </main>
 
-      <footer className="border-t border-slate-200 bg-white">
+      {viewMode !== 'district' && <footer className="border-t border-slate-200 bg-white">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 sm:px-6 py-4 text-xs text-slate-500">
           <span>
             {viewMode === 'district'
@@ -511,7 +513,7 @@ export default function App() {
                 : 'Carrer del Consell de Cent (Vilamarí to Passeig de Gràcia)'}
           </span>
         </div>
-      </footer>
+      </footer>}
 
       <OfflineIndicator />
     </div>
