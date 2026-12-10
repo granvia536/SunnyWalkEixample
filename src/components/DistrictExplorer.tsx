@@ -188,6 +188,9 @@ function DistrictCanvas({
   selectedBlockId,
   selectedRoadName,
   exposureById,
+  selectedIsLiveTime,
+  liveCloudCover,
+  livePrecipitation,
   onSelectBlock,
   onSelectRoad,
 }: {
@@ -195,6 +198,9 @@ function DistrictCanvas({
   selectedBlockId: string | null;
   selectedRoadName: string;
   exposureById: Record<string, number>;
+  selectedIsLiveTime: boolean;
+  liveCloudCover: number | null;
+  livePrecipitation: boolean;
   onSelectBlock: (id: string | null) => void;
   onSelectRoad: (name: string) => void;
 }) {
@@ -730,6 +736,9 @@ export function DistrictExplorer() {
                 selectedBlockId={selectedBlockId}
                 selectedRoadName={selectedRoadName}
                 exposureById={exposureById}
+                selectedIsLiveTime={selectedIsLiveTime}
+                liveCloudCover={liveCloudCover}
+                livePrecipitation={livePrecipitation}
                 onSelectBlock={(id) => { setSelectedBlockId(id); setBlockDailyResults(null); setBlockDailyError(null); }}
                 onSelectRoad={setSelectedRoadName}
               />
