@@ -50,7 +50,7 @@ jobs:
         if: steps.wetransfer.outcome == 'success'
         run: |
           python - <<'PY'
-          import os
+          import re
           import shutil
           import tempfile
           import zipfile
@@ -61,21 +61,39 @@ jobs:
           visited = set()
 
           def search_zip(path: Path, depth: int = 0):
-              if depth > 4 or path in visited:
+              if depth > 5 or path in visited:
                   return False
               visited.add(path)
               with zipfile.ZipFile(path) as archive:
-                  for info in archive.infolist():
-                      if info.is_dir():
-                          continue
-                      name = Path(info.filename).name.lower()
+                  infos = [item for item in archive.infolist() if not item.is_dir()]
+                  print("Archive entries:", [(item.filename, item.file_size) for item in infos[:30]])
+
+                  part_infos = []
+                  for item in infos:
+                      match = re.search(r"\.part(\d+)$", Path(item.filename).name, re.I)
+                      if match:
+                          part_infos.append((int(match.group(1)), item))
+                  if part_infos:
+                      part_infos.sort(key=lambda pair: pair[0])
+                      joined = Path(tempfile.gettempdir()) / ("reassembled-" + str(depth) + ".zip")
+                      with joined.open("wb") as target:
+                          for _, item in part_infos:
+                              with archive.open(item) as part:
+                                  shutil.copyfileobj(part, target, length=4 * 1024 * 1024)
+                      print("Reassembled numbered parts:", len(part_infos), joined.stat().st_size, "bytes")
+                      if not zipfile.is_zipfile(joined):
+                          raise SystemExit("Numbered parts did not reassemble into a valid ZIP archive.")
+                      return search_zip(joined, depth + 1)
+
+                  for item in infos:
+                      name = Path(item.filename).name.lower()
                       if name.endswith(".slpk"):
-                          with archive.open(info) as src, output.open("wb") as dst:
+                          with archive.open(item) as src, output.open("wb") as dst:
                               shutil.copyfileobj(src, dst, length=4 * 1024 * 1024)
                           return True
                       if name.endswith(".zip"):
-                          nested = Path(tempfile.gettempdir()) / f"nested-{len(visited)}.zip"
-                          with archive.open(info) as src, nested.open("wb") as dst:
+                          nested = Path(tempfile.gettempdir()) / ("nested-" + str(depth) + "-" + str(len(visited)) + ".zip")
+                          with archive.open(item) as src, nested.open("wb") as dst:
                               shutil.copyfileobj(src, dst, length=4 * 1024 * 1024)
                           if search_zip(nested, depth + 1):
                               return True
@@ -84,7 +102,7 @@ jobs:
           if not zipfile.is_zipfile(source):
               raise SystemExit("WeTransfer response is not a ZIP archive.")
           if not search_zip(source):
-              raise SystemExit("No .slpk file was found inside the transfer archive.")
+              raise SystemExit("No .slpk file was found after checking nested ZIPs and numbered volumes.")
           if output.stat().st_size < 100_000_000:
               raise SystemExit("Extracted SLPK is unexpectedly small.")
           print(f"Extracted SLPK: {output.stat().st_size:,} bytes")
