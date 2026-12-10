@@ -35,7 +35,7 @@ const METRES_PER_DEG_LON = 111320 * Math.cos(ORIGIN_LAT * Math.PI / 180);
 const GRID_SIZE_M = 40;
 const SAMPLE_SPACING_M = 5;
 const RAY_STEP_M = 2.5;
-const MAX_RAY_DISTANCE_M = 240;
+const MAX_RAY_DISTANCE_M = 600;
 
 function toLocalMetres(point: Point): Point {
   return [
