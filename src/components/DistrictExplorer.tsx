@@ -745,8 +745,7 @@ export function DistrictExplorer({ onBack }: { onBack: () => void }) {
       {error && !loading && <div className="absolute inset-x-4 bottom-4 z-20 rounded-xl bg-white/90 p-3 text-center text-xs text-red-700 shadow-lg">Map unavailable</div>}
     </section>
   );
-
-
+}
 
 function VisualStat({ label, value, icon }: { label: string; value: string; icon: string }) {
   return <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5 shadow-sm">
